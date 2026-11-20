@@ -68,7 +68,7 @@ afterEach(() => {
 
 // Overview's own sections as Home hands them over, each drawn as a mark of its own while it has rows (`empty`: the
 // ones that have none now); their names while arranging are the editor's, Home's headings' words
-const TITLES = { needs_you: stateName("needs_you"), working: stateName("working"), computers: t("home.computers") };
+const TITLES = { needs_you: stateName("needs_you"), working: stateName("working"), unread: stateName("unread") };
 let empty: SectionId[] = [];
 const sections = () => Object.fromEntries(SECTIONS.map((id) => [id, !empty.includes(id) && <div data-home-section={id} />])) as OverviewSections;
 const body = (editing: boolean, extra: { start?: React.ReactNode; after?: Partial<Record<SectionId, React.ReactNode>> } = {}) => (
@@ -361,19 +361,19 @@ describe("Overview's own sections (#10905)", () => {
     );
   const bar = (id: SectionId) => host.querySelector<HTMLElement>(`[data-overview-section="${id}"]`)!;
   const cardsThenSections = (o: OverviewEntry[]) => o.map((e) => ("id" in e ? e.id : e.section));
-  const OTHER_SECTIONS: OverviewEntry[] = SECTIONS.filter((x) => x !== "in_progress").map((x) => ({ section: x }));
+  const OTHER_SECTIONS: OverviewEntry[] = SECTIONS.filter((x) => x !== "awaits_reply").map((x) => ({ section: x }));
   // In progress first, then the other sections and the cards as they were: the user's target arrangement
-  const IN_PROGRESS_FIRST: OverviewEntry[] = [{ section: "in_progress" }, ...OTHER_SECTIONS, ...CARDS.map((c) => ({ extension: c.extension, id: c.id }))];
+  const IN_PROGRESS_FIRST: OverviewEntry[] = [{ section: "awaits_reply" }, ...OTHER_SECTIONS, ...CARDS.map((c) => ({ extension: c.extension, id: c.id }))];
 
   it("without an arrangement: the sections in their order, then the cards (#11147); Loading where the sections begin, the quiet card after Unread", () => {
     act(() => root.render(body(false, { start: <i data-mark="loading" />, after: { unread: <i data-mark="quiet" /> } })));
-    expect(drawnOrder()).toEqual(["mark:loading", ...SECTIONS.slice(0, 5), "mark:quiet", "computers", ...CARD_KEYS]);
+    expect(drawnOrder()).toEqual(["mark:loading", "needs_you", "waiting_on_computer", "awaits_reply", "unread", "mark:quiet", "recently_viewed", "working", ...CARD_KEYS]);
   });
 
   it("In progress moved first (here, or on another device): right under the greeting, above Needs you, the rest as they were", () => {
     arrange(IN_PROGRESS_FIRST);
     act(() => root.render(body(false, { start: <i data-mark="loading" /> })));
-    expect(drawnOrder()).toEqual(["mark:loading", "in_progress", "needs_you", "waiting_on_computer", "working", "unread", "computers", ...CARD_KEYS]);
+    expect(drawnOrder()).toEqual(["mark:loading", "awaits_reply", "needs_you", "waiting_on_computer", "unread", "recently_viewed", "working", ...CARD_KEYS]);
     // the cards are still one row
     expect(host.querySelectorAll("section")).toHaveLength(1);
   });
@@ -386,15 +386,15 @@ describe("Overview's own sections (#10905)", () => {
   });
 
   it("a hidden section is not drawn, the card after Unread still is; Needs you and Stuck are drawn whatever the list says", () => {
-    arrange(SECTIONS.map((x) => (x === "in_progress" || x === "working" ? { section: x } : { section: x, hidden: true })));
+    arrange(SECTIONS.map((x) => (x === "awaits_reply" || x === "working" ? { section: x } : { section: x, hidden: true })));
     act(() => root.render(body(false, { after: { unread: <i data-mark="quiet" /> } })));
-    expect(drawnOrder()).toEqual(["needs_you", "waiting_on_computer", "in_progress", "working", "mark:quiet", ...CARD_KEYS]);
+    expect(drawnOrder()).toEqual(["needs_you", "waiting_on_computer", "awaits_reply", "mark:quiet", "working", ...CARD_KEYS]);
   });
 
   it("a section between cards splits them into two rows, each laid out on its own, each with its heading; they fold as one", () => {
-    arrange([{ extension: "example-gateway", id: "today" }, { section: "in_progress" }, { extension: "example-quota", id: "left" }, { extension: "example-today", id: "needs" }, ...OTHER_SECTIONS]);
+    arrange([{ extension: "example-gateway", id: "today" }, { section: "awaits_reply" }, { extension: "example-quota", id: "left" }, { extension: "example-today", id: "needs" }, ...OTHER_SECTIONS]);
     draw();
-    expect(drawnOrder().slice(0, 4)).toEqual(["example-gateway/today", "in_progress", "example-quota/left", "example-today/needs"]);
+    expect(drawnOrder().slice(0, 4)).toEqual(["example-gateway/today", "awaits_reply", "example-quota/left", "example-today/needs"]);
     const rows = [...host.querySelectorAll("section")];
     expect(rows).toHaveLength(2);
     // a lone half card keeps item 76's rule; the two after the section go two a row
@@ -416,12 +416,12 @@ describe("Overview's own sections (#10905)", () => {
     expect(bar("working").textContent).toContain(TITLES.working);
     // a switch the user can reach: the fixed ones keep only an unseen stand-in, so the arrows line up
     const reachable = (id: SectionId) => [...bar(id).querySelectorAll("[role=switch]")].filter((x) => !x.closest("[aria-hidden]"));
-    for (const fixed of ["needs_you", "waiting_on_computer"] as const) {
+    for (const fixed of ["needs_you", "waiting_on_computer", "awaits_reply"] as const) {
       expect(reachable(fixed)).toEqual([]);
       expect(bar(fixed).querySelector("[aria-hidden] [role=switch]")?.closest(".invisible")).not.toBeNull();
       expect(bar(fixed).textContent).toContain(t("extensions-overviewarrange.always_shown"));
     }
-    for (const x of ["in_progress", "working", "unread", "computers"] as const) expect(reachable(x)).toHaveLength(1);
+    for (const x of ["working", "unread"] as const) expect(reachable(x)).toHaveLength(1);
     // the first section's earlier and the last card's later are the ends
     expect(byLabel(t("extensions-overviewarrange.earlier", { name: TITLES.needs_you }))).toHaveProperty("disabled", true);
     expect(byLabel(t("extensions-overviewarrange.earlier", { name: "Usage today" }))).toHaveProperty("disabled", false);
@@ -435,29 +435,29 @@ describe("Overview's own sections (#10905)", () => {
       Object.defineProperty(e, "dataTransfer", { value: { setData() {}, effectAllowed: "", dropEffect: "" } });
       act(() => void el.dispatchEvent(e));
     };
-    expect(bar("in_progress").draggable).toBe(true);
-    drag("dragstart", bar("in_progress"));
+    expect(bar("awaits_reply").draggable).toBe(true);
+    drag("dragstart", bar("awaits_reply"));
     drag("dragover", bar("needs_you"));
     expect(bar("needs_you").dataset.drag).toBe("over");
     drag("drop", bar("needs_you"));
-    drag("dragend", bar("in_progress"));
+    drag("dragend", bar("awaits_reply"));
     expect(host.querySelector("[data-drag]")).toBeNull();
     expect(saved).toHaveLength(1);
     expect(saved[0]).toEqual(IN_PROGRESS_FIRST);
-    expect(drawnOrder()[0]).toBe("bar:in_progress");
+    expect(drawnOrder()[0]).toBe("bar:awaits_reply");
     // the cards stayed drawn: nothing of them is asked again
     expect(hub.mounts).toHaveLength(3);
     press(byText(t("extensions-overviewarrange.done")));
-    expect(drawnOrder().slice(0, 2)).toEqual(["in_progress", "needs_you"]);
+    expect(drawnOrder().slice(0, 2)).toEqual(["awaits_reply", "needs_you"]);
     expect(hub.mounts).toHaveLength(3);
   });
 
   it("a card moves on past the sections with its arrows, and a section past the cards", () => {
     draw(true);
     press(byLabel(t("extensions-overviewarrange.earlier", { name: "Usage today" })));
-    expect(cardsThenSections(saved.at(-1)!)).toEqual(["needs_you", "waiting_on_computer", "in_progress", "working", "unread", "today", "computers", "left", "needs"]);
-    press(byLabel(t("extensions-overviewarrange.later", { name: TITLES.computers })));
-    expect(cardsThenSections(saved.at(-1)!).slice(-3)).toEqual(["left", "computers", "needs"]);
+    expect(cardsThenSections(saved.at(-1)!)).toEqual(["needs_you", "waiting_on_computer", "awaits_reply", "unread", "recently_viewed", "today", "working", "left", "needs"]);
+    press(byLabel(t("extensions-overviewarrange.later", { name: TITLES.unread })));
+    expect(cardsThenSections(saved.at(-1)!).slice(-3)).toEqual(["working", "left", "needs"]);
   });
 
   it("hides a section (its bar an outline) and shows it again; after Done it is not drawn", () => {
@@ -484,7 +484,7 @@ describe("Overview's own sections (#10905)", () => {
     draw(true);
     expect(drawnOrder()).not.toContain("bar:later_section");
     press(byLabel(t("extensions-overviewarrange.later", { name: "Usage today" })));
-    expect(cardsThenSections(saved.at(-1)!)).toEqual(["later_section", "in_progress", "needs_you", "waiting_on_computer", "working", "unread", "computers", "left", "today", "needs"]);
+    expect(cardsThenSections(saved.at(-1)!)).toEqual(["later_section", "awaits_reply", "needs_you", "waiting_on_computer", "unread", "recently_viewed", "working", "left", "today", "needs"]);
   });
 
   it("Reset puts the sections back too, and Undo the arrangement", () => {
@@ -495,6 +495,6 @@ describe("Overview's own sections (#10905)", () => {
     expect(drawnOrder()).toEqual([...SECTIONS.map((x) => `bar:${x}`), ...CARD_KEYS]);
     press(byText(t("extensions-overviewarrange.undo")));
     expect(saved.at(-1)).toEqual(IN_PROGRESS_FIRST);
-    expect(drawnOrder()[0]).toBe("bar:in_progress");
+    expect(drawnOrder()[0]).toBe("bar:awaits_reply");
   });
 });

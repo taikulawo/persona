@@ -18,6 +18,7 @@ import { preloadPages } from "../../lib/lazy-page";
 import { forgetModuleSwitches, setModuleSwitchedOff } from "../../core/module-switch";
 import { t } from "../../i18n";
 import { setSidebarCollapsed } from "../../lib/layout";
+import { setPageShown } from "../../lib/sidebar-pages";
 import { href, parse } from "../../lib/router";
 import { getState, reset, subscribe } from "../../lib/store";
 import { Sidebar } from "../../views/Sidebar";
@@ -39,6 +40,9 @@ const flush = async () => {
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); });
 };
 const links = () => [...host.querySelectorAll<HTMLAnchorElement>("a")].map((a) => a.textContent?.trim() ?? "");
+// this fork keeps only Overview, Sessions and Terminal and Settings by default: a module's entry waits under More,
+// so the tests that read its place in the list bring the pages they name back into it
+const listed = () => { for (const k of ["inbox", "health"]) setPageShown(k, true); };
 const sidebar = async () => {
   act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
   await flush();
@@ -72,6 +76,7 @@ afterEach(() => {
 describe("the health module", () => {
   it("is on by default: its entry after Inbox, its addresses routed to it, its chunk and strings loaded when drawn", async () => {
     registerModule(counted());
+    listed();
     await sidebar();
     const pages = links();
     expect(pages).toContain(t("sidebar.nav_health"));

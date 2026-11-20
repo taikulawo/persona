@@ -36,7 +36,6 @@
   "agent_preview": "{agent}：{preview}",
   "answered": "已回答：{answer}",
   "permission_detail": "{tool}：{what}",
-  "tasks": "进行中的任务",
   "tasks_all": "查看全部 ›",
   "task_agents_more": "+{count}",
   "continue": "继续",
@@ -55,5 +54,12 @@
   "computer_offline_detail": "电脑不可用：{reason}。打开设置以重新连接。",
   "setup_needed": "待完成设置",
   "open_setup": "打开设置",
-  "arrange": "整理总览"
+  "arrange": "整理总览",
+  "close_agent": "关闭这个 Agent",
+  "delete_agent": "删除这个 Agent",
+  "empty_needs_you": "没有等你处理的。Agent 要你批准或回答时，会出现在这里。",
+  "empty_working": "现在没有在干活的 Agent。",
+  "empty_awaits_reply": "没有等你回复的 Agent。",
+  "recently_viewed": "最近看过",
+  "recently_viewed_remove": "从「最近看过」移除"
 }

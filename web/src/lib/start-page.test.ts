@@ -1023,15 +1023,17 @@ describe("Overview's cards (#9745)", () => {
 });
 
 describe("Overview's own sections (#10905)", () => {
-  // In progress first, then the cards and the other sections: the arrangement the issue asks to keep on every device
-  const IN_PROGRESS_FIRST: OverviewEntry[] = [
-    { section: "in_progress" },
+  // Awaiting your reply first, then the cards and the other sections: the arrangement the issue asks to keep on every
+  // device. The fork's SECTIONS (lib/overview-cards.ts) has no in_progress or computers section: the open tasks' cards
+  // joined Working and the Computers section was dropped.
+  const AWAITING_FIRST: OverviewEntry[] = [
+    { section: "awaits_reply" },
     { extension: "example-quota", id: "left" },
     { section: "needs_you" },
     { section: "waiting_on_computer" },
     { section: "working", hidden: true },
     { section: "unread" },
-    { section: "computers" },
+    { section: "recently_viewed" },
   ];
   const copyKey = async () => {
     const f = await import("./feed-cache");
@@ -1050,13 +1052,13 @@ describe("Overview's own sections (#10905)", () => {
       return Response.json(hub);
     });
 
-  it("two devices: In progress moved first on one, the other draws it from its hello, and a change on the push", async () => {
+  it("two devices: Awaiting your reply moved first on one, the other draws it from its hello, and a change on the push", async () => {
     const laptop = await load();
     await laptop.hello();
     const cards = await import("./overview-cards");
-    cards.saveOverview(IN_PROGRESS_FIRST);
+    cards.saveOverview(AWAITING_FIRST);
     await flush();
-    expect(puts).toEqual([{ overview: IN_PROGRESS_FIRST }]);
+    expect(puts).toEqual([{ overview: AWAITING_FIRST }]);
     expect(cards.overviewKept()).toBe(true);
     laptop.store.disconnect();
     vi.resetModules();
@@ -1065,51 +1067,51 @@ describe("Overview's own sections (#10905)", () => {
     const phone = await load();
     await phone.hello();
     const phoneCards = await import("./overview-cards");
-    expect(phoneCards.getOverviewPrefs()).toEqual(IN_PROGRESS_FIRST);
-    expect(JSON.parse(localStorage.getItem(await copyKey())!)).toEqual(IN_PROGRESS_FIRST);
+    expect(phoneCards.getOverviewPrefs()).toEqual(AWAITING_FIRST);
+    expect(JSON.parse(localStorage.getItem(await copyKey())!)).toEqual(AWAITING_FIRST);
     const items = phoneCards.arrangeOverview([{ extension: "example-quota", id: "left" }], phoneCards.getOverviewPrefs());
-    expect(items.map((i) => i.key)[0]).toBe("section:in_progress");
+    expect(items.map((i) => i.key)[0]).toBe("section:awaits_reply");
     // the laptop shows Working again: the push brings it here
-    const shown = IN_PROGRESS_FIRST.map((e) => ("section" in e && e.section === "working" ? { section: "working" } : e));
+    const shown = AWAITING_FIRST.map((e) => ("section" in e && e.section === "working" ? { section: "working" } : e));
     Socket.last.push({ type: "navigation", overview: shown });
     expect(phoneCards.getOverviewPrefs()).toEqual(shown);
   });
 
   it("is handed over like the cards: an arrangement kept here goes to a hub that has none", async () => {
     hub = { start: "" };
-    localStorage.setItem(await copyKey(), JSON.stringify(IN_PROGRESS_FIRST));
+    localStorage.setItem(await copyKey(), JSON.stringify(AWAITING_FIRST));
     const { hello } = await load();
     await hello();
-    expect(puts).toEqual([{ overview: IN_PROGRESS_FIRST }]);
+    expect(puts).toEqual([{ overview: AWAITING_FIRST }]);
   });
 
   const QUOTA = { extension: "example-quota", id: "left" };
   const GATEWAY = { extension: "example-gateway", id: "today" };
   const body = (i: unknown) => JSON.parse(String((i as RequestInit).body)) as { overview: OverviewEntry[] };
-  // In progress first, refused by a default manager of #9745 and kept as cards
+  // Awaiting your reply first, refused by a default manager of #9745 and kept as cards
   async function refused() {
     hub = { overview: [] };
     cardsOnlyManager();
     const page = await load();
     await page.hello();
     const cards = await import("./overview-cards");
-    cards.saveOverview(IN_PROGRESS_FIRST);
+    cards.saveOverview(AWAITING_FIRST);
     await flush();
     Socket.last.push({ type: "navigation", overview: [QUOTA] }); // the hub's push of the cards it took
     return { ...page, cards };
   }
-  // the sections where IN_PROGRESS_FIRST has them, the cards as the hub has them
-  const under = (list: OverviewEntry[]) => [IN_PROGRESS_FIRST[0], ...list, ...IN_PROGRESS_FIRST.slice(2)];
+  // the sections where AWAITING_FIRST has them, the cards as the hub has them
+  const under = (list: OverviewEntry[]) => [AWAITING_FIRST[0], ...list, ...AWAITING_FIRST.slice(2)];
 
   // a mixed deployment: the cards follow on every device while the manager can't keep the sections
   it("a default manager of #9745 refuses one that names a section: the cards go on their own at once, the sections stay in this browser", async () => {
     const { cards, startPageSynced } = await refused();
-    expect(puts$().map(([, i]) => body(i))).toEqual([{ overview: IN_PROGRESS_FIRST }, { overview: [QUOTA] }]);
+    expect(puts$().map(([, i]) => body(i))).toEqual([{ overview: AWAITING_FIRST }, { overview: [QUOTA] }]);
     expect(hub).toMatchObject({ overview: [QUOTA] });
     expect(cards.overviewKept()).toBe(true);
     expect(cards.sectionsLocal()).toBe(true);
     expect(startPageSynced()).toBe(true);
-    expect(cards.getOverviewPrefs()).toEqual(IN_PROGRESS_FIRST);
+    expect(cards.getOverviewPrefs()).toEqual(AWAITING_FIRST);
   });
 
   it("then a change of the cards goes without the sections, and another device's cards are taken under them", async () => {
@@ -1168,7 +1170,7 @@ describe("Overview's own sections (#10905)", () => {
       if (init?.method === "PUT") hub = { ...hub, ...(JSON.parse(String(init.body)) as object) };
       return Response.json(hub);
     });
-    const theirs: OverviewEntry[] = [{ section: "working" }, QUOTA, ...IN_PROGRESS_FIRST.filter((e) => "section" in e && e.section !== "working")];
+    const theirs: OverviewEntry[] = [{ section: "working" }, QUOTA, ...AWAITING_FIRST.filter((e) => "section" in e && e.section !== "working")];
     Socket.last.push({ type: "navigation", overview: theirs });
     expect(cards.getOverviewPrefs()).toEqual(theirs);
     expect(cards.sectionsLocal()).toBe(false);

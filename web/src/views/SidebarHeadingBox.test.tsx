@@ -106,10 +106,12 @@ afterEach(() => {
 });
 
 describe("the sidebar's top-level headings (#10637)", () => {
+  // Persona chats is the sidebar's last block in this fork (the owner moved it to the bottom), so its heading comes
+  // after Agents' or Pending's; the box itself is the same one.
   const cases = [
-    { list: "the complete Agents list", features: [], titles: ["页面", "Persona 对话", "Agents"] },
-    { list: "the paged Agents list", features: ["sessions_list", "sessions_lookup", "sessions_todo", "sessions_agents_only"], titles: ["页面", "Persona 对话", "Agents"] },
-    { list: "Pending in Agents' place", features: ["sessions_dimensions"], titles: ["页面", "Persona 对话", "待处理"] },
+    { list: "the complete Agents list", features: [], titles: ["页面", "Agents", "Persona 对话"] },
+    { list: "the paged Agents list", features: ["sessions_list", "sessions_lookup", "sessions_todo", "sessions_agents_only"], titles: ["页面", "Agents", "Persona 对话"] },
+    { list: "Pending in Agents' place", features: ["sessions_dimensions"], titles: ["页面", "待处理", "Persona 对话"] },
   ];
   for (const { list, features, titles } of cases) {
     it(`share one heading box, folded and unfolded, with ${list}`, async () => {

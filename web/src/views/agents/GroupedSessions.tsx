@@ -67,6 +67,9 @@ export interface GroupedSessionsProps<T> {
   /** The sections follow this scope's "Collapse all" / "Expand all" (the sidebar's Agents title row, #6662); without
    *  it they keep out of it, as an expanded one reads its sessions. */
   foldScope?: string;
+  /** How many rows an open section shows before its "Load more": a section's preview of six by default, and a list that
+   *  fills a page of its own (Sessions and Terminal's Sessions) asks for its page's worth. */
+  preview?: number;
   /** Rows read during this visit kept in place (#12585). */
   heldSeen?: HeldSeenGroups<T>;
   /** Where a row lives in a grouping (used to match held-seen rows to non-state sections under the Unread filter). */
@@ -77,7 +80,7 @@ export interface GroupedSessionsProps<T> {
 
 const NO_HELD: readonly never[] = [];
 
-export function GroupedSessions<T>({ groups, dimension, kind, scope, source, renderRow, groupName, machineName, open, foldScope, heldSeen, placeOf, justFinished = false, chipless = false }: GroupedSessionsProps<T>) {
+export function GroupedSessions<T>({ groups, dimension, kind, scope, source, renderRow, groupName, machineName, open, foldScope, preview, heldSeen, placeOf, justFinished = false, chipless = false }: GroupedSessionsProps<T>) {
   const [all, setAll] = useState(false);
   const adjustedGroups = useMemo(() => {
     if (dimension !== "state" || !heldSeen?.rows.length || (!chipless && scope.state !== "unread")) return groups;
@@ -116,7 +119,7 @@ export function GroupedSessions<T>({ groups, dimension, kind, scope, source, ren
         const hideIds = dimension === "state" && group.key === "idle" ? hideIdleIds : undefined;
         return (
           <GroupSection key={group.key} group={group} first={i === 0} startsOpen={sectionHeld.length > 0 || (dimension === "todo" ? !group.rest : i < SESSION_LIST_METRICS.groupsOpen || (dimension === "state" && group.key === JUST_FINISHED_KEY))} dimension={dimension} kind={kind} scope={scope} source={source}
-            renderRow={renderRow} name={groupName(group)} machineName={machineName} several={several} holds={Boolean(open && holdsPlace(group, dimension, open))} foldScope={foldScope}
+            renderRow={renderRow} name={groupName(group)} machineName={machineName} several={several} holds={Boolean(open && holdsPlace(group, dimension, open))} foldScope={foldScope} preview={preview}
             heldRows={sectionHeld} hideIds={hideIds} stay={Boolean(heldSeen?.stay)} onClearSeen={heldSeen?.onClear} onRows={heldSeen?.onRows} />
         );
       })}
@@ -127,9 +130,9 @@ export function GroupedSessions<T>({ groups, dimension, kind, scope, source, ren
   );
 }
 
-function GroupSection<T>({ group, first, startsOpen, dimension, kind, scope, source, renderRow, name, machineName, several, holds, foldScope, heldRows, hideIds, stay, onClearSeen, onRows }: {
+function GroupSection<T>({ group, first, startsOpen, dimension, kind, scope, source, renderRow, name, machineName, several, holds, foldScope, preview, heldRows, hideIds, stay, onClearSeen, onRows }: {
   group: SessionGroup; first: boolean; startsOpen: boolean; dimension: GroupDimension; kind: string; scope: ListFilters; source: GroupedSource<T>;
-  renderRow: (row: T, within: GroupDimension, group: SessionGroup) => ReactNode; name: string; machineName: (id: string) => string; several: boolean; holds: boolean; foldScope?: string;
+  renderRow: (row: T, within: GroupDimension, group: SessionGroup) => ReactNode; name: string; machineName: (id: string) => string; several: boolean; holds: boolean; foldScope?: string; preview?: number;
   heldRows: readonly T[]; hideIds?: ReadonlySet<string>; stay: boolean; onClearSeen?: (rows: readonly T[]) => void; onRows?: (rows: readonly T[]) => void;
 }) {
   // The first few start open, the rest folded: an open section keeps a list of its own up to date. "Expand all"
@@ -153,7 +156,7 @@ function GroupSection<T>({ group, first, startsOpen, dimension, kind, scope, sou
         </>}>
         {!folded && <>
           {dimension === "project" && <GroupPlaces group={group} machineName={machineName} />}
-          <GroupRows group={group} dimension={dimension} scope={scope} source={source} renderRow={renderRow} onExcluded={setExcluded} heldRows={heldRows} hideIds={hideIds} onRows={onRows} />
+          <GroupRows group={group} dimension={dimension} scope={scope} source={source} renderRow={renderRow} onExcluded={setExcluded} heldRows={heldRows} hideIds={hideIds} onRows={onRows} preview={preview} />
         </>}
       </Section>
     </div>
@@ -186,9 +189,9 @@ function GroupPlaces({ group, machineName }: { group: SessionGroup; machineName:
 }
 
 /** An open section's sessions: the list's own rows in presentation order. A few at first, then a page at a time. */
-function GroupRows<T>({ group, dimension, scope, source, renderRow, onExcluded, heldRows, hideIds, onRows }: {
+function GroupRows<T>({ group, dimension, scope, source, renderRow, onExcluded, heldRows, hideIds, onRows, preview }: {
   group: SessionGroup; dimension: GroupDimension; scope: ListFilters; source: GroupedSource<T>; renderRow: (row: T, within: GroupDimension, group: SessionGroup) => ReactNode; onExcluded?: (n: number) => void;
-  heldRows: readonly T[]; hideIds?: ReadonlySet<string>; onRows?: (rows: readonly T[]) => void;
+  heldRows: readonly T[]; hideIds?: ReadonlySet<string>; onRows?: (rows: readonly T[]) => void; preview?: number;
 }) {
   const { path, identity, compare, removeIdentity, event, summary, roots, crossMachineHierarchy, parentOf, rowOrder, excludeIdentities, hold = false } = source;
   // rows only: the section's numbers are the ones its heading already has. A runtime section passes over the hints that
@@ -222,7 +225,9 @@ function GroupRows<T>({ group, dimension, scope, source, renderRow, onExcluded, 
     headingRead.current = heading;
     if (list.getSnapshot().loaded) list.invalidate();
   }, [list, heading]);
-  const [limit, setLimit] = useState<number>(SESSION_LIST_METRICS.groupPreview);
+  // the newest few first, so several open sections fit a screen; "Load more" shows what is read, then reads on. A list
+  // that fills a page of its own (Sessions and Terminal's Sessions) asks for its page's worth (`preview`)
+  const [limit, setLimit] = useState<number>(preview ?? SESSION_LIST_METRICS.groupPreview);
   const unheldRows = useMemo(
     () => excludeIdentities?.size ? page.rows.filter((row) => !excludeIdentities.has(identity(row))) : page.rows,
     [page.rows, excludeIdentities, identity],
@@ -241,9 +246,9 @@ function GroupRows<T>({ group, dimension, scope, source, renderRow, onExcluded, 
     onExcluded?.(excluded);
     return () => onExcluded?.(0);
   }, [onExcluded, excluded]);
-  const preview = visibleRows.length > limit ? visibleRows.slice(0, limit) : visibleRows;
+  const shown = visibleRows.length > limit ? visibleRows.slice(0, limit) : visibleRows;
   // a session started from another one shown here comes under it, a level in (#5935), as in the flat list
-  const sourceRows = rowOrder ? visibleRows : preview;
+  const sourceRows = rowOrder ? visibleRows : shown;
   const nesting = useMemo(() => parentOf ? nestUnderParents(sourceRows, identity, parentOf) : null, [sourceRows, identity, parentOf]);
   // The stable list retains displaced rows and sorts every admitted page by current structural placement.
   // Other lists keep the transport's newest-first order (#11801).

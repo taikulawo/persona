@@ -37,11 +37,12 @@ vi.mock("./extensions/ExtensionSlots", () => ({ OverviewCards: () => <section da
 const op = vi.hoisted(() => ({ finish: (_: unknown) => {} }));
 vi.mock("../lib/ops", async (importOriginal) => ({ ...(await importOriginal<typeof import("../lib/ops")>()), apiOp: () => new Promise((done) => { op.finish = done; }) }));
 
-const { Home, offlineLine, rowTags } = await import("./Home");
+const { Home, rowTags } = await import("./Home");
 const { answerCard } = await import("../lib/card-answer");
 const { allowBody } = await import("../lib/quick-answers");
 const { loadPages } = await import("../lib/lazy-page");
 const { t } = await import("../i18n");
+const { hideRecentlyViewed } = await import("../lib/recently-viewed-hide");
 
 const mac: Machine = { id: "mac", name: "Mac", online: true };
 let n = 0;
@@ -172,26 +173,23 @@ describe("the overview", () => {
       expect(heading(html, "需要你")).toBeGreaterThan(-1);
     });
 
-    it("gives no computer an agent count it doesn't have", () => {
+    // this fork has no computers section on the overview, so nothing here claims a per-computer agent count; with the
+    // list unread it still does not say nothing needs you, or that all is set
+    it("claims no per-computer agent count", () => {
       for (const list of ["failed", "loading"] as const) {
         const html = as(list, () => render([], [], { machines: [studio] }));
-        const line = html.match(/data-machine-line="true">([^<]*)</)?.[1];
-        expect(line).toBe("macOS 26.1");
+        expect(html).not.toContain("data-machine-line");
         expect(html).not.toContain("0 个 Agent");
-        // and does not say nothing needs you, or that all is set: nobody knows yet
         expect(html).not.toContain("一切就绪");
         expect(html).not.toContain("所有 Agent 都在等你");
       }
-      const plain = as("failed", () => render([], [], { machines: [mac] }));
-      expect(plain.match(/data-machine-line="true">([^<]*)</)?.[1]).toBe("在线");
-      expect(render([], [], { machines: [studio] }).match(/data-machine-line="true">([^<]*)</)?.[1]).toBe("0 个 Agent · macOS 26.1");
+      expect(render([], [], { machines: [studio] })).not.toContain("0 个 Agent");
     });
 
-    it("gives no computer a count of only the list's first pages", () => {
+    it("counts every agent from the hub, not only the list's first pages", () => {
       fake.partial = true;
       try {
         const html = render([agent(1, 0, "working")], [], { machines: [studio] });
-        expect(html.match(/data-machine-line="true">([^<]*)</)?.[1]).toBe("macOS 26.1");
         // the summary is the hub's count of every agent: it stays
         expect(html).toContain("1 个工作中");
       } finally {
@@ -214,10 +212,10 @@ describe("the overview", () => {
 
   it("offers the Cards and Rows display switch on the Computers heading, with Cards selected by default", async () => {
     await loadPages();
+    // this fork drops the Computers section, so there is no heading and no Cards/Rows display switch
     const html = render([], [], { machines: [mac] });
-    expect(html).toContain('role="radiogroup" aria-label="显示方式"');
-    expect(html).toMatch(/role="radio" aria-checked="true" data-selected="true"[^>]*>卡片<\/button>/);
-    expect(html).toMatch(/role="radio" aria-checked="false" data-selected="false"[^>]*>行<\/button>/);
+    expect(html).not.toContain('role="radiogroup" aria-label="显示方式"');
+    expect(heading(html, "电脑")).toBe(-1);
   });
 
   it("never builds an empty sentence: with only a card whose agent is not counted, it says how many requests wait (audit item 30)", () => {
@@ -267,8 +265,32 @@ describe("the overview", () => {
     const html = render([agent(1, 0, "working", { background_working: true, background_waiting: true })]);
     expect(html).toContain("1 个后台等待中。");
     expect(heading(html, "后台等待中")).toBeGreaterThan(-1);
-    expect(heading(html, "工作中")).toBe(-1);
+    // this fork keeps 工作中 on the page; the agent waiting in the background is in 后台等待中, not in its rows
+    const working = heading(html, "工作中");
+    expect(working).toBeGreaterThan(-1);
+    expect(working).toBeLessThan(heading(html, "后台等待中"));
+    expect(html.slice(working).split("后台等待中")[0]).not.toContain('data-state="working"');
     expect(html).not.toContain("一切就绪");
+  });
+
+  it("keeps 需要你, 待你回复 and 工作中 on the page with nothing in them, each saying so", () => {
+    const html = render([agent(2, 0, "idle")]);
+    for (const group of ["需要你", "待你回复", "工作中"]) expect(heading(html, group)).toBeGreaterThan(-1);
+    expect(html).toContain("没有等你处理的");
+    expect(html).toContain("没有等你回复的");
+    expect(html).toContain("现在没有在干活的");
+    // an empty section is a place, not a row: nothing to open, and no hint explaining rows that are not there
+    const section = (html: string, title: string) => html.slice(heading(html, title)).split("</section>")[0]!;
+    expect(section(html, "工作中")).not.toContain("data-state=");
+    expect(section(html, "待你回复")).not.toContain("data-state=");
+    expect(html).not.toContain("这些 Agent 没发来要你处理的卡片");
+  });
+
+  it("says nothing about being empty while a section has rows", () => {
+    const html = render([agent(1, 0, "working"), agent(2, 0, "idle")]);
+    expect(heading(html, "工作中")).toBeGreaterThan(-1);
+    expect(html).not.toContain("现在没有在干活的");
+    expect(html).toContain("没有等你回复的");
   });
 
   it("marks the pane that only waits in a working tab's row (#10938)", () => {
@@ -286,14 +308,16 @@ describe("the overview", () => {
     const asking = agent(1, 0, "needs_you");
     const bg = { background_working: true, background_waiting: true };
     const html = render([asking, agent(2, 0, "needs_you"), agent(3, 0, "working"), agent(5, 0, "working", bg), agent(4, 0, "unread")], [{ id: "i1", kind: "permission", machine_id: "mac", session_id: asking.session_id, tool_name: "Bash" } as Interaction]);
-    const at = [heading(html, "需要你"), heading(html, "卡住了，要你去看"), heading(html, "工作中"), heading(html, "后台等待中"), heading(html, "完成未看"), heading(html, "电脑"), cards(html)];
+    // this fork drops the overview's computers section, folds the open tasks into 工作中, and always shows 需要你,
+    // 待你回复 and 工作中 (an empty one draws a dashed line saying what would be there). 工作中 comes last: the owner
+    // reads what waits on them first.
+    const at = [heading(html, "需要你"), heading(html, "卡住了，要你去看"), heading(html, "完成未看"), heading(html, "工作中"), heading(html, "后台等待中")];
     expect(at.every((x) => x > -1)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
-    // nothing to do: the ready card and the computers still come first
+    // nothing to do: the ready card comes after Unread's place, before the cards
     const calm = render([]);
     expect(calm.indexOf("一切就绪")).toBeGreaterThan(-1);
-    expect(calm.indexOf("一切就绪")).toBeLessThan(heading(calm, "电脑"));
-    expect(heading(calm, "电脑")).toBeLessThan(cards(calm));
+    expect(calm.indexOf("一切就绪")).toBeLessThan(cards(calm));
     // before the first snapshot: only 加载中, then the cards
     const early = render([agent(3, 0, "working")], [], { loaded: false });
     expect(early.indexOf("加载中")).toBeGreaterThan(-1);
@@ -357,14 +381,14 @@ describe("the overview", () => {
     try {
       const early = render([asking, agent(2, 0, "working"), agent(3, 0, "unread")], [ix]);
       expect(early).toContain("加载中");
-      for (const group of ["需要你", "卡住了，要你去看", "工作中", "完成未看", "电脑"]) expect(heading(early, group)).toBe(-1);
+      for (const group of ["需要你", "卡住了，要你去看", "工作中", "完成未看"]) expect(heading(early, group)).toBe(-1);
       expect(early).not.toContain("全部标为已看");
     } finally {
       fake.loaded = true;
     }
     const html = render([asking, agent(2, 0, "working"), agent(3, 0, "unread")], [ix]);
     expect(html).not.toContain("加载中");
-    for (const group of ["需要你", "工作中", "完成未看", "电脑"]) expect(heading(html, group)).toBeGreaterThan(-1);
+    for (const group of ["需要你", "完成未看", "工作中"]) expect(heading(html, group)).toBeGreaterThan(-1);
   });
 });
 
@@ -411,41 +435,68 @@ describe("compact rows", () => {
     expect(rowTags("Fix the login redirect loop", ["Mac", "web", "Fix the login redir…"])).toEqual(["Mac", "web"]);
     expect(rowTags("Untitled", ["Mac", "", undefined, false, "Mac"])).toEqual(["Mac"]);
   });
+
+  // the × closes the agent ("Close…", lib/close-agent.ts): every agent the app can close has one, running or not, since
+  // the dialog says what a busy one interrupts and closes it anyway. Awaiting your reply is the exception: its × deletes
+  // the agent from the list instead (an agent the owner does not mean to answer, hub/deleted_sessions.go).
+  it("gives the × to every card whose agent the app can close", () => {
+    const closes = (html: string) => html.match(/aria-label="关闭这个 Agent"/g)?.length ?? 0;
+    // done-but-unseen closes; awaiting the owner's answer deletes, so it does not count as a close
+    expect(closes(render([agent(1, 0, "unread"), agent(2, 0, "unread"), agent(3, 0, "idle", { awaits_reply: true })]))).toBe(2);
+    const asking = agent(4, 0, "needs_you");
+    const html = render([agent(1, 0, "working", { state_since: "2026-01-01T00:00:00Z" }), agent(2, 0, "working", { background_working: true, background_waiting: true }), asking], [
+      { id: "p", kind: "permission", machine_id: "mac", session_id: asking.session_id, tool_name: "Bash", tool_input: { command: "ls" } } as Interaction,
+    ]);
+    expect(heading(html, "工作中")).toBeGreaterThan(-1);
+    expect(heading(html, "后台等待中")).toBeGreaterThan(-1);
+    // the asking one is a Needs you card (its request), not an agent row: two rows, two ×
+    expect(closes(html)).toBe(2);
+    // a tab of several panes is several sessions: one × would leave the rest of the tab
+    expect(closes(render([agent(5, 0, "unread"), agent(5, 1, "unread")]))).toBe(0);
+    // one pane in a tab of one is the card's own agent
+    expect(closes(render([agent(6, 0, "unread", { slot_id: "w1:t9" })]))).toBe(1);
+  });
+
+  // Awaiting your reply's × deletes the agent (not closes it): its own label, so a screen reader hears the difference.
+  it("gives Awaiting your reply a delete ×, not a close ×", () => {
+    const html = render([agent(1, 0, "idle", { awaits_reply: true })]);
+    expect(html).toContain('aria-label="删除这个 Agent"');
+    expect(html).not.toContain('aria-label="关闭这个 Agent"');
+    // a tab of one awaiting pane gets the same delete ×
+    const tabbed = render([agent(2, 0, "idle", { awaits_reply: true, slot_id: "w1:t9" })]);
+    expect(tabbed).toContain('aria-label="删除这个 Agent"');
+  });
 });
 
-describe("an offline computer's line on the overview (#4038)", () => {
-  const raw = "ssh: connect to host box port 22: Operation timed out";
-  it("says why in plain words and keeps the raw error in the tooltip", () => {
-    Object.assign(fake, { sessions: [], interactions: [], machines: [mac, { id: "box", name: "盒子", online: false, error: raw }] });
+describe("computers on the overview", () => {
+  // this fork drops the overview's computers section (Settings › Machines lists them, with the same offline line);
+  // an offline computer no longer appears on the page at all, raw error and all — but an offline computer that needs
+  // the owner is still an actionable Needs you row (upstream #12561), so it stays there with its offline line.
+  it("lists no computer, offline or online", () => {
+    Object.assign(fake, { sessions: [], interactions: [], machines: [mac, { id: "box", name: "盒子", online: false, error: "ssh: connect to host box port 22: Operation timed out" }] });
     const html = renderToStaticMarkup(<Home onNewAgent={() => {}} onToggleSidebar={() => {}} />);
-    const line = html.match(/<span [^>]*data-machine-line[^>]*>([^<]*)<\/span>/g)?.find((s) => s.includes("Operation"));
-    expect(line).toContain(`title="${raw}"`);
-    expect(line).toContain(">连接超时<");
-  });
-  it("keeps the raw text when it does not say why, and 离线 without one", () => {
-    expect(offlineLine({ id: "b", name: "b", online: false, error: "something odd" })).toBe("something odd");
-    expect(offlineLine({ id: "b", name: "b", online: false })).toBe("离线");
-  });
-  it("reads it in the machines page's order: waiting to be confirmed, then the hub's error_code", () => {
-    expect(offlineLine({ id: "b", name: "b", online: false, trust: "pending", error: "ssh: connect to host b port 22: Operation timed out" } as Machine)).toBe("还没连上来过");
-    expect(offlineLine({ id: "b", name: "b", online: false, error_code: "node_service_down", error: "dial tcp: i/o timeout" } as Machine)).not.toBe("连接超时");
+    expect(html).not.toContain("data-machine-line");
+    expect(heading(html, "电脑")).toBe(-1);
   });
 });
 
-// Tasks in progress (#6450): every open task with its stage, PR and held delivery, above the working agents; none, no section.
-describe("tasks in progress", () => {
+// Open tasks (#6450): every open task with its stage, PR and held delivery, as the cards above 工作中's agent rows; a
+// task is not an agent, so the section's number stays the working agents' (principle 4).
+describe("open tasks", () => {
   const todo = (id: string, o: Partial<Todo> = {}): Todo => ({ id, title: `task ${id}`, created_at: "2026-11-01T00:00:00Z", updated_at: "2026-11-01T00:00:00Z", ...o });
-  it("lists open tasks with their stage, PR and delivery", () => {
+  it("lists open tasks with their stage, PR and delivery, under 工作中 and above its agents", () => {
     fake.todos = [
       todo("a", { stage: "review", pr_url: "https://example.com/o/r/pull/42", agents: [{ machine_id: "mac", session_id: "w", linked_at: "x" }] }),
       todo("b", { delivery: { state: "merged" } }),
       todo("c", { done_at: "2026-11-02T00:00:00Z" }),
     ];
-    const html = render([agent(1, 1, "working", { session_id: "w" })]);
+    const html = render([agent(1, 1, "working", { session_id: "w", title: "doing the work" })]);
     fake.todos = [];
-    expect(heading(html, "进行中的任务")).toBeGreaterThan(-1);
-    expect(heading(html, "进行中的任务")).toBeLessThan(heading(html, "工作中"));
-    expect(html).toContain('data-task="a"');
+    const working = heading(html, "工作中");
+    expect(working).toBeGreaterThan(-1);
+    // the cards sit under the heading and before the agents' rows
+    expect(html.indexOf('data-task="a"')).toBeGreaterThan(working);
+    expect(html.indexOf('data-task="a"')).toBeLessThan(html.indexOf("doing the work"));
     expect(html).toContain('data-task="b"');
     expect(html).not.toContain('data-task="c"');
     expect(html).toContain('data-stage="review" data-state="current"');
@@ -454,6 +505,14 @@ describe("tasks in progress", () => {
     expect(html.slice(html.indexOf('data-task="a"'), html.indexOf('data-task="b"'))).toContain('<span class="truncate">Mac</span>');
     expect(html).not.toContain("查看全部");
     expect(html).toContain("已合未上线");
+  });
+  it("keeps the section's number the working agents', not the tasks' (principle 4)", () => {
+    fake.todos = [todo("a"), todo("b"), todo("c")];
+    const html = render([agent(1, 0, "working")]);
+    fake.todos = [];
+    const working = heading(html, "工作中");
+    expect(working).toBeGreaterThan(-1);
+    expect(html.slice(working, working + 200)).toContain(">1</span>");
   });
   it("labels a concern beside its existing status, without labelling an ordinary task", () => {
     fake.todos = [todo("concern", { kind: "concern" }), todo("ordinary")];
@@ -474,19 +533,17 @@ describe("tasks in progress", () => {
   });
   // #10905: Overview's own sections come in the user's arrangement, kept on the hub for every device; nothing arranged,
   // they are where they always were (the test above)
-  it("In progress moved first comes right under the greeting, above Needs you; a hidden section is not drawn", async () => {
+  it("Awaiting your reply moved first comes right under the greeting, above Needs you; a hidden section is not drawn", async () => {
     const { adoptOverview } = await import("../lib/overview-cards");
-    adoptOverview([{ section: "in_progress" }, { section: "needs_you" }, { section: "waiting_on_computer" }, { section: "working", hidden: true }, { section: "unread" }, { section: "computers" }]);
-    fake.todos = [todo("a")];
+    adoptOverview([{ section: "awaits_reply" }, { section: "needs_you" }, { section: "waiting_on_computer" }, { section: "working", hidden: true }, { section: "unread" }]);
     try {
       const html = render([agent(1, 0, "working"), agent(2, 0, "unread")], [{ id: "c1", machine_id: "mac", session_id: "s1", kind: "question", question: "ok?" } as Interaction]);
-      expect(heading(html, "进行中的任务")).toBeGreaterThan(-1);
-      expect(heading(html, "进行中的任务")).toBeLessThan(heading(html, "需要你"));
+      expect(heading(html, "待你回复")).toBeGreaterThan(-1);
+      expect(heading(html, "待你回复")).toBeLessThan(heading(html, "需要你"));
       expect(heading(html, "需要你")).toBeLessThan(heading(html, "完成未看"));
       expect(heading(html, "工作中")).toBe(-1);
-      expect(html.indexOf("</h1>")).toBeLessThan(heading(html, "进行中的任务"));
+      expect(html.indexOf("</h1>")).toBeLessThan(heading(html, "待你回复"));
     } finally {
-      fake.todos = [];
       adoptOverview([]);
     }
     // put back: the default order again
@@ -513,11 +570,13 @@ describe("tasks in progress", () => {
     expect(pill(before)).toBe("需要你");
     expect(pill(after)).not.toBe("需要你");
   });
-  it("draws nothing without open tasks", () => {
+  it("draws no cards without open tasks, and 工作中 says so once its agents are gone too", () => {
     fake.todos = [todo("c", { done_at: "2026-11-02T00:00:00Z" })];
     const html = render([]);
     fake.todos = [];
-    expect(heading(html, "进行中的任务")).toBe(-1);
+    expect(html).not.toContain("data-task=");
+    expect(heading(html, "工作中")).toBeGreaterThan(-1);
+    expect(html).toContain("现在没有在干活的");
   });
 });
 
@@ -529,11 +588,13 @@ describe("a card the task's supervisor holds (lib/supervisor-held.ts)", () => {
   it("is neither listed nor counted in Needs you, and offers no Yes / No; its agent is listed Working", () => {
     const a = agent(1, 0, "needs_you", { title: "清理构建目录" });
     const html = render([a], [screen(a.session_id, { delegating: true })]);
-    expect(heading(html, "需要你")).toBe(-1);
+    // this fork always shows Needs you (with an empty line when it has nothing), so the heading is there; the held
+    // card itself is neither listed nor counted
     expect(html).not.toContain("rmdir build");
     expect(buttonLabels(html)).not.toContain("Yes");
     expect(buttonLabels(html)).not.toContain("No");
     expect(html).not.toContain("1 个 Agent 需要你");
+    expect(needsCount(html)).toBe("0");
     // waiting on the supervisor, not stuck on the user
     expect(heading(html, "卡住了，要你去看")).toBe(-1);
     expect(heading(html, "工作中")).toBeGreaterThan(-1);
@@ -588,4 +649,25 @@ it("lets a card's kicker yield to its title on a phone, its words whole in its t
   // on a phone it grows from an equal start with the title, only up to its words; wider, it stays its words' width
   expect(classes).toEqual(expect.arrayContaining(["shrink-0", "max-sm:min-w-0", "max-sm:flex-1", "max-sm:max-w-max"]));
   expect(classes.filter((c) => /^(?:flex-|grow|basis-|max-w-|min-w-)/.test(c))).toEqual([]);
+});
+
+// The × on a "Recently viewed" row takes the row out of that section only (#12603): it must not archive or close the
+// agent, which is what the same × does in every other section.
+it("the Recently viewed × says it removes the row, not that it closes the agent", () => {
+  const seen = new Date(Date.now() - 10 * 60_000).toISOString();
+  const html = render([agent(1, 0, "idle", { seen_at: seen })]);
+  const remove = t("home.recently_viewed_remove");
+  const close = t("home.close_agent");
+  const buttons = (html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? []).filter((b) => b.includes(remove) || b.includes(close));
+  expect(buttons.length, "one × on the row").toBe(1);
+  expect(buttons[0]).toContain(`title="${remove}"`);
+  expect(buttons[0]).not.toContain(close);
+});
+
+it("leaves out a row the user took out of Recently viewed", () => {
+  const seen = new Date(Date.now() - 10 * 60_000).toISOString();
+  const a = agent(1, 0, "idle", { seen_at: seen });
+  expect(render([a])).toContain(t("home.recently_viewed"));
+  hideRecentlyViewed(a);
+  expect(render([a])).not.toContain(t("home.recently_viewed"));
 });

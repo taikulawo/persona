@@ -22,6 +22,11 @@ export const EXTENSION_CAP = 3;
 /** The page that is never put away. */
 export const LOCKED = "settings";
 
+/** The pages the list keeps by default: Overview, Sessions and Terminal and Settings; every other built-in page
+ *  (Inbox, Machines, To-dos, Routines, the knowledge base, Messages, the workflow board, Health) waits under More until
+ *  the user brings it back in Settings › General › Sidebar pages. */
+export const KEPT_BY_DEFAULT: readonly string[] = ["home", "terminal", LOCKED];
+
 /** A group in the user's order: its id ("" Pages, "u:<id>" the user's own, else an extension's) and the title the user
  *  gave it (none: its own). */
 export type PageGroup = { id: string; title?: string };
@@ -76,19 +81,21 @@ export function ordered(keys: readonly string[], order: readonly string[]): stri
   return out;
 }
 
-/** Whether each page is in the list: the user's choice, else the default (built-in yes; an extension's while the
+/** Whether each page is in the list: the user's choice, else the default (KEPT_BY_DEFAULT; an extension's while the
  *  list has fewer than EXTENSION_CAP of them, counted in the order shown). Settings is always in. */
 export function inList(keys: readonly string[], prefs: SidebarPrefs): Set<string> {
   const shown = new Set(prefs.shown);
   const hidden = new Set(prefs.hidden);
+  const kept = new Set(KEPT_BY_DEFAULT);
   let extensions = keys.filter((k) => isExtensionPage(k) && shown.has(k) && !hidden.has(k)).length;
   const out = new Set<string>();
   for (const k of keys) {
     if (k === LOCKED) out.add(k);
     else if (hidden.has(k)) continue;
     else if (shown.has(k)) out.add(k);
-    else if (!isExtensionPage(k)) out.add(k);
-    else if (extensions < EXTENSION_CAP) {
+    else if (!isExtensionPage(k)) {
+      if (kept.has(k)) out.add(k);
+    } else if (extensions < EXTENSION_CAP) {
       out.add(k);
       extensions++;
     }
@@ -255,10 +262,12 @@ export function removePageGroup(id: string) {
   save({ ...p, groups: (p.groups ?? []).filter((g) => g.id !== id), assign, removed: id.startsWith("u:") ? p.removed : [...(p.removed ?? []).filter((g) => g !== id), id] });
 }
 
-/** Moves page `k` into group `id` ("" Pages). */
+/** Moves page `k` into group `id` ("" Pages). A page put in a group is in the list from then on: the user moved it there
+ *  to see it, and a built-in page this fork keeps under More (KEPT_BY_DEFAULT) would otherwise vanish into a group the
+ *  sidebar never draws. */
 export function setPageGroup(k: string, id: string) {
   const p = getSidebarPrefs();
-  save({ ...p, assign: { ...p.assign, [k]: id } });
+  save({ ...p, assign: { ...p.assign, [k]: id }, shown: [...p.shown.filter((x) => x !== k), k], hidden: p.hidden.filter((x) => x !== k) });
 }
 
 if (typeof window !== "undefined") {

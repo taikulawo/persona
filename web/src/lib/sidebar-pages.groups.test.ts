@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // The sidebar's groups (#9071): the default layout is Pages alone; an extension's nav_page names its group; the user's
 // arrangement overrides it; groups are made, renamed, moved and removed, and removing one never loses a page.
+// This fork keeps Overview, Sessions and Terminal and Settings in the list by default; the other built-in pages wait
+// under More (KEPT_BY_DEFAULT), so a page the user has not brought back is not drawn here.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   addPageGroup, arrangeSections, getSidebarPrefs, movePageGroup, pageGroups, readPrefs, removePageGroup, renamePageGroup, resetSidebarPrefs,
@@ -29,17 +31,19 @@ afterEach(() => resetSidebarPrefs());
 describe("the default layout", () => {
   it("is Pages alone, as before, when no extension names a group and the user made none", () => {
     const plain = PAGES.map(({ k }) => ({ k }));
-    expect(drawn(NONE, plain)).toEqual([["", "Pages", ["home", "inbox", "routines", "p:console/today", "p:console/calendar", "p:notes/notes", "settings"]]]);
+    expect(drawn(NONE, plain)).toEqual([["", "Pages", ["home", "p:console/today", "p:console/calendar", "p:notes/notes", "settings"]]]);
+    // the built-in pages this fork does not keep wait under More
+    expect(arrangeSections(plain, NONE).more.map((p) => p.k)).toEqual(["inbox", "routines"]);
     // extension pages past the first three wait under More as before (EXTENSION_CAP)
     const more = [...plain.slice(0, -1), { k: "p:x/a" }, { k: "p:x/b" }, { k: "settings" }];
-    expect(arrangeSections(more, NONE).more.map((p) => p.k)).toEqual(["p:x/a", "p:x/b"]);
+    expect(arrangeSections(more, NONE).more.map((p) => p.k)).toEqual(["inbox", "routines", "p:x/a", "p:x/b"]);
   });
 });
 
 describe("an extension's group", () => {
   it("places its pages in a group after Pages, titled as the manifest says", () => {
     expect(drawn(NONE)).toEqual([
-      ["", "Pages", ["home", "inbox", "routines", "p:notes/notes", "settings"]],
+      ["", "Pages", ["home", "p:notes/notes", "settings"]],
       ["workbench", "工作台", ["p:console/today", "p:console/calendar"]],
     ]);
   });
@@ -52,7 +56,7 @@ describe("the user's arrangement", () => {
     setPageGroup("routines", life);
     setPageGroup("settings", life); // Settings stays in Pages
     expect(drawn(getSidebarPrefs())).toEqual([
-      ["", "Pages", ["home", "inbox", "p:console/today", "p:notes/notes", "settings"]],
+      ["", "Pages", ["home", "p:console/today", "p:notes/notes", "settings"]],
       ["workbench", "工作台", ["p:console/calendar"]],
       [life, "生活", ["routines"]],
     ]);
@@ -80,7 +84,12 @@ describe("the user's arrangement", () => {
     setPageGroup("routines", life);
     setPageGroup("p:console/today", life);
     removePageGroup(life);
-    expect(drawn(getSidebarPrefs())).toEqual(drawn(NONE));
+    // the pages it held are still in the list (a page put in a group is shown from then on): back to Pages, or to the
+    // extension's group that named it
+    expect(drawn(getSidebarPrefs())).toEqual([
+      ["", "Pages", ["home", "routines", "p:notes/notes", "settings"]],
+      ["workbench", "工作台", ["p:console/today", "p:console/calendar"]],
+    ]);
     // nothing is kept of it: a group made later never takes its pages by surprise
     expect(getSidebarPrefs().assign).toEqual({});
   });
@@ -89,9 +98,10 @@ describe("the user's arrangement", () => {
     const before = getSidebarPrefs();
     removePageGroup("workbench");
     const after = drawn(getSidebarPrefs());
-    expect(after).toEqual([["", "Pages", ["home", "inbox", "routines", "p:console/today", "p:console/calendar", "p:notes/notes", "settings"]]]);
-    // every page is still there
-    expect(after.flatMap((s) => s[2]).sort()).toEqual(PAGES.map((p) => p.k).sort());
+    expect(after).toEqual([["", "Pages", ["home", "p:console/today", "p:console/calendar", "p:notes/notes", "settings"]]]);
+    // every page is still there, the ones waiting under More included
+    const { sections, more } = arrangeSections(PAGES, getSidebarPrefs());
+    expect([...sections.flatMap((s) => s.pages.map((p) => p.k)), ...more.map((p) => p.k)].sort()).toEqual(PAGES.map((p) => p.k).sort());
     restoreSidebarPrefs(before);
     expect(drawn(getSidebarPrefs())).toEqual(drawn(NONE));
   });

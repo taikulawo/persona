@@ -11,6 +11,7 @@ vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({ matches: false, media: query, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false })) as typeof window.matchMedia;
 });
 import { resetManagerChoice, settleRosterDefault } from "../lib/manager-choice";
+import { setPageShown } from "../lib/sidebar-pages";
 import { getWorkspaceBoardSetting, resetWorkspaceBoardSettingForTest } from "../lib/workspace-board-setting";
 import { AgentGroup } from "./settings/AgentGroup";
 import { Sidebar } from "./Sidebar";
@@ -56,6 +57,8 @@ beforeEach(() => {
   enabled = false;
   calls = [];
   resetWorkspaceBoardSettingForTest();
+  // the workflow board's page waits under More by default in this fork: its sidebar row is drawn once it is in the list
+  setPageShown("workspace-board", true);
   vi.stubGlobal("fetch", vi.fn(hub));
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   history.replaceState(null, "", "/");

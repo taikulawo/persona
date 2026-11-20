@@ -32,7 +32,7 @@ const hub = new URL(flag("--hub") ?? "");
 for (const u of [base, hub]) assert.ok(["127.0.0.1", "localhost", "[::1]"].includes(u.hostname), "loopback servers only");
 const only = flag("--case");
 const out = resolve(flag("--out") ?? "sync-cases-results");
-const SPEC = new URL("../../spec/fixtures/sync/", import.meta.url);
+const SPEC = new URL("../_shared/spec/fixtures/sync/", import.meta.url);
 const BOX = "[data-chat-dock] textarea, [data-new-conversation] textarea";
 
 /** Cases the page does not pass yet: the bug, and what every failure of the case must say. A known case that fails for

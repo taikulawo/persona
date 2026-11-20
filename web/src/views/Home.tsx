@@ -1,6 +1,5 @@
 // Overview: what needs you, what is running, what just finished — Beautiful UI's Task Rows — and the computers.
-import { useEffect, useMemo, useRef, useState, Suspense } from "react";
-import { SESSIONS_HIERARCHY_FEATURE } from "../lib/child-sessions";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { homeKey } from "../lib/folded-rows";
 import { ago, backgroundWaiting, interactionCanAnswer, sessionCan, sessionPreview, shortDuration, sourceSubtitle, sessionTitle, stateOf, tabLabel } from "../lib/format";
 import { usePendingLine } from "../lib/card-answer";
@@ -14,7 +13,8 @@ import { currentViewId, TapGuardSurface, useTapGuard, useTapGuardView } from "..
 import { optionDisplay, permissionDetail } from "../lib/tool-detail";
 import { cardToolName } from "../lib/turns";
 import { plainMarkdown } from "../lib/plain-markdown";
-import { homeOverview, paneRoute, type TabGroup } from "../lib/herdr-tree";
+import { homeOverview, paneRoute, recentlyViewed, type TabGroup } from "../lib/herdr-tree";
+import { hideRecentlyViewed, recentlyViewedHidden, recentlyViewedNotes } from "../lib/recently-viewed-hide";
 import { heldAsWorking, userCards } from "../lib/supervisor-held";
 import { agentLabel } from "../lib/mentions";
 import { hubLabel, machineWithHub } from "../lib/mesh";
@@ -24,11 +24,10 @@ import { classifyConnection } from "../lib/connection-failure";
 import { href, navigate, onLinkClick, type Route } from "../lib/router";
 import { useScrollMemory } from "../lib/scroll-memory";
 import { useScopedAgentListStatus, useScopedAgentSessions, useScopedCounts, useScopedInteractions, useScopedMachines, useScopedTodos } from "../lib/current-assistant";
-import { getSession, useStore, withTaskRows } from "../lib/store";
+import { getSession, getState, useStore, withTaskRows } from "../lib/store";
 import { retryAgentList } from "../lib/sessions";
 import { checkOutbox, discardOutbox, entryReason, heldOnComputer, outboxEntry, queueToSession, retryOutbox, retryOutboxEntry } from "../lib/outbox";
 import { homeTasks, type HomeTask } from "../lib/home-tasks";
-import { lazyPage } from "../lib/lazy-page";
 import { overviewActions, type ActionableComputer, type ActionableOutbox } from "../lib/overview-actions";
 import { useRoster } from "../lib/managers";
 import { sessionLauncher } from "../lib/model-switch";
@@ -44,17 +43,17 @@ import { Tag } from "./assistant/parts";
 import { StatusMark } from "../ui/StatusMark";
 import { Icon } from "../ui/icons";
 import { MarkSeenDialog } from "./AgentMenus";
+import { openCloseAgent } from "../lib/close-agent";
+import { closeOffer } from "../lib/agent-archives";
+import { DeleteSessionDialog, preloadSessionDialogs } from "./chat/SessionDialogs";
 import { answeredLookup, answeredSessions } from "./assistant/answered-lookup";
 import { resolve } from "./chat/Interactions";
 import { deleteFailed } from "./chat/OutboxBubbles";
 import { OverviewArrangeButton } from "./extensions/ExtensionSlots";
 import { OverviewBody, type OverviewSections } from "./OverviewBody";
-import { OverviewSummaryBoundary } from "./OverviewSummaryBoundary";
 import { TodoStageBar } from "./TodoStageBar";
 import { t } from "../i18n";
 import { markAllSeenLabel, STATE_LABEL, stateCount, stateName } from "../lib/state-labels";
-
-const OverviewMachineSection = lazyPage(() => import("./OverviewMachineSection").then((m) => m.OverviewMachineSection));
 
 function greeting() {
   const h = new Date().getHours();
@@ -85,20 +84,8 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
   const counts = useScopedCounts();
   // The list the agents and counts come from (a paging hub's first pages, or with several assistants the complete list)
   // may not have been read yet, or its read failed: then nobody knows how many agents there are, and the page says so
-  // instead of counting none. `whole`: it holds every agent, so each computer's can be counted.
-  const { status: list, whole } = useScopedAgentListStatus();
-  // Only hierarchy hubs receive the roots counts that exclude folded children and Assistant conversations.
-  const hubAgentCounts = useStore((s) => s.features.includes(SESSIONS_HIERARCHY_FEATURE)
-    ? s.sessionCounts?.active_agents_by_machine : undefined);
-  const agentCounts = useMemo(() => {
-    if (list !== "loaded") return undefined;
-    if (!whole) return hubAgentCounts && new Map(Object.entries(hubAgentCounts));
-    const byMachine = new Map<string, number>();
-    for (const s of agentSessions) {
-      if (stateOf(s) !== "offline") byMachine.set(s.machine_id, (byMachine.get(s.machine_id) ?? 0) + 1);
-    }
-    return byMachine;
-  }, [list, whole, hubAgentCounts, agentSessions]);
+  // instead of counting none.
+  const { status: list } = useScopedAgentListStatus();
 
   // the agents of one herdr tab are one row (#2320), filed under the most urgent of them; a card waiting counts as
   // something to do, and "Mark all as seen" marks every unread agent, wherever its tab is filed
@@ -116,6 +103,22 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
   const name = (mid: string) => machineWithHub(mid, machines);
   const [confirmSeen, setConfirmSeen] = useState<Session[] | null>(null);
   const markAll = <MarkAllSeen count={unread.length} onClick={() => setConfirmSeen(unread)} />;
+  // "Awaiting your reply" rows carry a × that deletes the agent from the list (not closes it): the dialog asks first
+  const [deleting, setDeleting] = useState<Session | null>(null);
+  useEffect(() => {
+    // the × is there whenever the section is, so its dialog is loaded before the click (#10382)
+    if (groups.reply.length) preloadSessionDialogs();
+  }, [groups.reply.length]);
+  // the quiet sessions looked at within the last hour (herdr-tree.ts recentlyViewed): a row that went from Unread to
+  // Seen still has its place here for a while, so it does not vanish between one look and the next. The window rolls
+  // forward on a minute clock, so a row falls off an hour after it was looked at without a reload.
+  const recentNow = useNow(60_000);
+  // the × on a row here takes it out of this section alone (lib/recently-viewed-hide.ts): not archived, not closed
+  const [recentHidden, setRecentHidden] = useState(() => recentlyViewedNotes());
+  const recent = useMemo(
+    () => recentlyViewed(sessions, recentNow).filter((s) => !recentlyViewedHidden(s, recentHidden)),
+    [sessions, recentNow, recentHidden],
+  );
 
   // A card answered on its row (#4090) stays in its slot while it is sent and, answered, says so for a moment before
   // it folds away: the next row does not slide under the pointer and take a second click meant for this one.
@@ -135,47 +138,12 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
   // Overview being arranged (#9745, #10905): the order of its cards and sections, which are hidden, how wide a card is
   const [arranging, setArranging] = useState(false);
 
-  const [machineSectionReady, setMachineSectionReady] = useState(() => OverviewMachineSection.ready());
-  useEffect(() => {
-    if (!loaded || machines.length === 0 || machineSectionReady) return;
-    let alive = true;
-    void OverviewMachineSection.preload().then(() => { if (alive) setMachineSectionReady(true); }, () => {});
-    return () => { alive = false; };
-  }, [loaded, machines.length, machineSectionReady]);
-
   // Overview's own sections, above the cards by default (#11147), each what it draws (nothing while it has no rows): the user may move them,
   // and hide the ones whose rows don't need them (#10905, views/OverviewBody.tsx)
-  const computerRows = loaded && machines.length > 0 && (
-    <Group title={t("home.computers")} count={machines.length} right={<a href={href({ name: "machines" })} onClick={(e) => onLinkClick(e, { name: "machines" })} className="text-[12px] text-ink-3 hover:text-ink-2">{t("home.monitor")}</a>}>
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 @min-[60rem]:grid-cols-3 @min-[84rem]:grid-cols-4 @min-[110rem]:grid-cols-5">
-        {machines.map((m) => {
-          const count = agentCounts && (agentCounts.get(m.id) ?? 0);
-          const line = m.online ? [count !== undefined && t("home.machine_agents", { count }), m.system?.name].filter(Boolean).join(" · ") || t("home.online") : offlineLine(m);
-          const hub = hubLabel(m, machines);
-          const detail = { name: "machine" as const, mid: m.id };
-          return (
-            <a key={m.id} href={href(detail)} onClick={(e) => onLinkClick(e, detail)} className="flex items-center gap-3 rounded-card bg-surface px-3 py-2.5 shadow-card transition-colors hover:bg-hover">
-              <span className={cx("flex size-8 shrink-0 items-center justify-center rounded-[8px]", m.online ? "bg-field text-ink-2" : "bg-inset text-ink-3")}>
-                <Icon name="machine" size={15} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate text-[13px] font-medium text-ink">{m.name}</span>
-                  {hub && <span className="shrink-0 truncate text-[11.5px] text-ink-3">{hub}</span>}
-                </span>
-                <span className="block truncate text-[11.5px] text-ink-3" title={!m.online && m.error && offlineLine(m) !== m.error ? m.error : undefined} data-machine-line>{line}</span>
-              </span>
-              <span className={cx("size-2 shrink-0 rounded-full", m.online ? "bg-green" : "bg-line-strong")} title={m.online ? t("home.online") : t("home.offline")} />
-            </a>
-          );
-        })}
-      </div>
-    </Group>
-  );
   const sections: OverviewSections = {
     // the headline counts agents; this counts each visible request, failed send or unavailable computer once
-    needs_you: loaded && (needsCount > 0 || held.length > 0) && (
-      <Group title={stateName("needs_you")} count={needsCount} hint={new Set(interactions.map(homeKey)).size < interactions.length ? t("home.needs_you_hint") : undefined} grid="cards">
+    needs_you: loaded && (
+      <Group title={stateName("needs_you")} count={needsCount} hint={new Set(interactions.map(homeKey)).size < interactions.length ? t("home.needs_you_hint") : undefined} empty={t("home.empty_needs_you")} grid="cards">
         {withHeld(interactions, held).map(({ ix, held: h }, i, rows) => {
           const s = sessions.find((x) => x.machine_id === ix.machine_id && x.session_id === ix.session_id);
           const title = ix.session_title || (s ? sessionTitle(s) : ix.cwd || t("home.session"));
@@ -223,29 +191,43 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
         ))}
       </Group>
     ),
-    in_progress: loaded && tasks.rows.length > 0 && (
-      <Group
-        title={t("home.tasks")}
-        count={tasks.total}
-        right={tasks.total > tasks.rows.length && <a href={href({ name: "todos" })} onClick={(e) => onLinkClick(e, { name: "todos" })} className="touch-hit text-[12px] text-ink-3 hover:text-ink-2">{t("home.tasks_all")}</a>}
-        grid="tasks"
-      >
-        {tasks.rows.map((r) => (
-          <TaskCard key={r.todo.id} task={r} machine={name} />
+    // An agent that stopped to ask the owner something (awaits_reply): its own section, apart from Unread's "done, not
+    // seen yet", so an agent waiting for an answer is always noticed. Its rows carry the same × as the rest
+    // (cardClose): an agent the owner does not mean to answer is deleted from the list, its transcript staying on its
+    // computer (hub/deleted_sessions.go).
+    awaits_reply: loaded && (
+      <Group title={stateName("awaits_reply")} count={groups.reply.length} empty={t("home.empty_awaits_reply")} grid>
+        {groups.reply.map((g, i) => (
+          <GroupTask key={g.key} g={g} i={i} machine={name(g.lead.machine_id)} pill={<Ago iso={g.lead.updated_at} />} footer={sessionCan(g.lead, "send") ? <ContinueAction s={g.lead} title={sessionTitle(g.launcher ?? g.sessions[0]!)} several={g.sessions.length > 1} /> : undefined} onDelete={setDeleting} closeLabel={t("home.delete_agent")} />
         ))}
       </Group>
     ),
-    // Working, then those only waiting on background commands (#6045): apart from Working, as the sidebar's quick filters
-    // and By status have them, timed from when the wait began (#10938); placed and hidden with Working
-    working: loaded && (groups.working.length > 0 || groups.waiting.length > 0) && (
+    // Working, with the open tasks' cards above its agents (#6450): a task's card says where the task stands, the rows
+    // under it the agents doing the work, so both sides of "what is running" are one section. The number stays the
+    // working agents', as the sidebar's quick filter and the line under the greeting count them (principle 4); a task
+    // is not an agent. It keeps its place when empty (the `empty` line), so "nothing is running" is said where it would
+    // be. Those only waiting on background commands (#6045) stay apart, as the sidebar's quick filters and By status
+    // have them, timed from when the wait began (#10938); placed and hidden with Working.
+    working: loaded && (
       <>
-        {groups.working.length > 0 && (
-          <Group title={stateName("working")} count={groups.working.length} grid>
-            {groups.working.map((g, i) => (
-              <GroupTask key={g.key} g={g} i={i} machine={name(g.lead.machine_id)} pill={<Since iso={g.lead.state_since} />} />
-            ))}
-          </Group>
-        )}
+        <Group
+          title={stateName("working")}
+          count={groups.working.length}
+          empty={groups.working.length + tasks.total === 0 && groups.waiting.length === 0 ? t("home.empty_working") : undefined}
+          right={tasks.total > tasks.rows.length && <a href={href({ name: "todos" })} onClick={(e) => onLinkClick(e, { name: "todos" })} className="touch-hit text-[12px] text-ink-3 hover:text-ink-2">{t("home.tasks_all")}</a>}
+          grid
+        >
+          {tasks.rows.length > 0 && (
+            <div className={cx("col-span-full", GRID.tasks)}>
+              {tasks.rows.map((r) => (
+                <TaskCard key={r.todo.id} task={r} machine={name} />
+              ))}
+            </div>
+          )}
+          {groups.working.map((g, i) => (
+            <GroupTask key={g.key} g={g} i={i} machine={name(g.lead.machine_id)} pill={<Since iso={g.lead.state_since} />} />
+          ))}
+        </Group>
         {groups.waiting.length > 0 && (
           <Group title={stateName("bg_waiting")} count={groups.waiting.length} grid>
             {groups.waiting.map((g, i) => (
@@ -267,14 +249,25 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
         ))}
       </Group>
     ),
-    computers: loaded && machines.length > 0 && (
-      machineSectionReady ? (
-        <OverviewSummaryBoundary fallback={computerRows}>
-          <Suspense fallback={computerRows}>
-            <OverviewMachineSection Section={Group} machines={machines} agentCounts={agentCounts} offlineText={offlineLine} />
-          </Suspense>
-        </OverviewSummaryBoundary>
-      ) : computerRows
+    recently_viewed: loaded && recent.length > 0 && (
+      <Group title={t("home.recently_viewed")} count={recent.length} grid>
+        {recent.map((s, i) => (
+          <SessionTask
+            key={s.machine_id + "/" + s.session_id}
+            s={s}
+            i={i}
+            machine={name(s.machine_id)}
+            pill={<Ago iso={s.seen_at} />}
+            // the × here is "take this row out of Recently viewed", not "close the agent" (#12603): the agent is left
+            // exactly as it is, so this section never archives or closes one by accident
+            onClose={() => {
+              hideRecentlyViewed(s);
+              setRecentHidden(recentlyViewedNotes());
+            }}
+            closeLabel={t("home.recently_viewed_remove")}
+          />
+        ))}
+      </Group>
     ),
   };
   // with nothing to do, after Unread's place whether it is drawn or not: all is quiet, or how to add a computer
@@ -333,6 +326,7 @@ export function Home({ onNewAgent, onToggleSidebar }: { onNewAgent: () => void; 
         </div>
       </div>
       <MarkSeenDialog list={confirmSeen} onClose={() => setConfirmSeen(null)} />
+      {deleting && <DeleteSessionDialog open session={deleting} machineName={name(deleting.machine_id)} onClose={() => setDeleting(null)} />}
     </div>
   );
 }
@@ -365,18 +359,23 @@ const GRID = {
   cards: "grid grid-cols-1 items-start gap-1.5 @min-[84rem]:grid-cols-2 @min-[120rem]:grid-cols-3",
 };
 
-function Group({ title, count, children, right, hint, grid }: { title: string; count: number; children: React.ReactNode; right?: React.ReactNode; hint?: string; grid?: true | "cards" | "tasks" }) {
+function Group({ title, count, children, right, hint, empty, grid }: { title: string; count: number; children: React.ReactNode; right?: React.ReactNode; hint?: string; /** said in the rows' place when there are none (the sections that always show) */ empty?: string; grid?: true | "cards" | "tasks" }) {
   return (
     <section>
-      <div className={cx("flex items-baseline gap-2", hint ? "mb-1" : "mb-2.5")}>
+      <div className={cx("flex items-baseline gap-2", hint && count > 0 ? "mb-1" : "mb-2.5")}>
         <h2 className="text-[13px] font-medium text-ink">{title}</h2>
         <span className="text-[12px] text-ink-3 tabular-nums">{count}</span>
         <span className="flex-1" />
         {right}
       </div>
       {/* what the section is and why its rows are here, for a name that does not say it alone */}
-      {hint && <p className="mb-2.5 text-[12.5px] leading-[1.5] text-ink-2">{hint}</p>}
-      <div className={grid ? GRID[grid === true ? "rows" : grid] : "flex flex-col gap-1.5"}>{children}</div>
+      {hint && count > 0 && <p className="mb-2.5 text-[12.5px] leading-[1.5] text-ink-2">{hint}</p>}
+      {empty !== undefined && count === 0 ? (
+        // the dashed line Todos' empty groups use: a place, not a row that can be opened
+        <p className="rounded-control border border-dashed border-line px-3 py-3 text-center text-[12.5px] text-ink-3">{empty}</p>
+      ) : (
+        <div className={grid ? GRID[grid === true ? "rows" : grid] : "flex flex-col gap-1.5"}>{children}</div>
+      )}
     </section>
   );
 }
@@ -478,17 +477,31 @@ export function rowTags(title: string, parts: (string | false | null | undefined
   return [...new Set(kept)].filter((x) => !repeats(x));
 }
 
-function SessionTask({ s, i, machine, pill, footer }: { s: Session; i: number; machine: string; pill: React.ReactNode; footer?: React.ReactNode }) {
+function SessionTask({ s, i, machine, pill, footer, onClose, closeLabel }: { s: Session; i: number; machine: string; pill: React.ReactNode; footer?: React.ReactNode; onClose?: () => void; closeLabel?: string }) {
   const title = sessionTitle(s);
   // the source is a tag once, not again in front of the latest words
   // the latest words are Markdown: one line of them reads without its marks, as the sidebar's row line does (#10939)
-  return <TaskRow i={i} state={stateOf(s)} waiting={backgroundWaiting(s)} to={{ name: "session", mid: s.machine_id, sid: s.session_id }} title={title} tags={rowTags(title, [sourceSubtitle(s), machine, s.space_name, tabLabel(s)])} detail={plainMarkdown(sessionPreview(s))} pill={pill} footer={footer} />;
+  return <TaskRow i={i} state={stateOf(s)} waiting={backgroundWaiting(s)} to={{ name: "session", mid: s.machine_id, sid: s.session_id }} title={title} tags={rowTags(title, [sourceSubtitle(s), machine, s.space_name, tabLabel(s)])} detail={plainMarkdown(sessionPreview(s))} pill={pill} footer={footer} onClose={onClose} closeLabel={closeLabel} />;
+}
+
+/** The × a card carries (TaskRow): close the agent it is about. Every agent the app can close has one, running or not:
+ *  "Close…" says what a busy one interrupts and closes it anyway (lib/close-agent.ts), so the cards that a delete could
+ *  not offer — working, waiting in the background, asking — have one too. A tab of several panes is several sessions
+ *  with one close each, so its row has none: one × would quietly leave the rest of the tab. */
+function cardClose(s: Session, canClose: (s: Session) => boolean): (() => void) | undefined {
+  return canClose(s) ? () => openCloseAgent(s) : undefined;
+}
+
+/** Whether a card's × is drawn: the app has a way to close the agent (the assistant's conversations do not, and a row
+ *  from an older node that cannot say still closes as its menus do). `closeOffer` reads the hub's features as it goes. */
+function closeable(s: Session): boolean {
+  return closeOffer(s, getState().features) !== "no";
 }
 
 // One tab's agents as one row (#2320): the "Lead"'s title (the first pane's when the panes are peers), the most urgent
 // one's latest words and state, and how many there are; it opens the tab on that most urgent pane.
-function GroupTask({ g, i, machine, pill, footer }: { g: TabGroup; i: number; machine: string; pill: React.ReactNode; footer?: React.ReactNode }) {
-  if (g.sessions.length === 1) return <SessionTask s={g.lead} i={i} machine={machine} pill={pill} footer={footer} />;
+function GroupTask({ g, i, machine, pill, footer, onDelete, closeLabel }: { g: TabGroup; i: number; machine: string; pill: React.ReactNode; footer?: React.ReactNode; onDelete?: (s: Session) => void; closeLabel?: string }) {
+  if (g.sessions.length === 1) return <SessionTask s={g.lead} i={i} machine={machine} pill={pill} footer={footer} onClose={onDelete ? () => onDelete(g.lead) : cardClose(g.lead, closeable)} closeLabel={onDelete ? closeLabel : undefined} />;
   const head = g.launcher ?? g.sessions[0]!;
   const s = g.lead;
   const preview = plainMarkdown(sessionPreview(s));
@@ -513,6 +526,8 @@ function GroupTask({ g, i, machine, pill, footer }: { g: TabGroup; i: number; ma
         </>
       }
       footer={footer}
+      onClose={onDelete ? () => onDelete(g.lead) : undefined}
+      closeLabel={onDelete ? closeLabel : undefined}
     />
   );
 }
@@ -725,7 +740,7 @@ function ComputerActionRow({ item, i, machines }: { item: ActionableComputer; i:
 // One Task Rows capsule, compact: status badge, the title alone on its line (it is what tells rows apart), then
 // where it runs as small tags and the latest words; when on the right. With `actions` (a card's one-tap answers) they
 // sit under it in the same capsule, outside the link, and its words take up to three lines: read before answering.
-function TaskRow({ i, state, waiting, done, to, title, tags, detail, pill, entry, actions, footer }: { i: number; state: AgentState; /** Working, but only waiting in the background: the clock, not the spinner. */ waiting?: boolean; done?: boolean; to: Route; title: string; tags: string[]; detail?: string; pill: React.ReactNode; entry?: Record<string, unknown>; actions?: React.ReactNode; /** Under the row, the row itself drawn as without it (Continue, #6449). */ footer?: React.ReactNode }) {
+function TaskRow({ i, state, waiting, done, to, title, tags, detail, pill, entry, actions, footer, onClose, closeLabel }: { i: number; state: AgentState; /** Working, but only waiting in the background: the clock, not the spinner. */ waiting?: boolean; done?: boolean; to: Route; title: string; tags: string[]; detail?: string; pill: React.ReactNode; entry?: Record<string, unknown>; actions?: React.ReactNode; /** Under the row, the row itself drawn as without it (Continue, #6449). */ footer?: React.ReactNode; /** The × beside the row, outside the link: closes it (cardClose), or deletes it (the Awaiting your reply section). */ onClose?: () => void; /** What the × says to a screen reader: "Close" (default) or "Delete" (the Awaiting your reply section). */ closeLabel?: string }) {
   const below = actions ?? footer;
   const enter = { animation: `fade-up 420ms ${EASE} ${Math.min(i, 8) * 50}ms both` };
   const link = (
@@ -759,15 +774,32 @@ function TaskRow({ i, state, waiting, done, to, title, tags, detail, pill, entry
         )}
       </span>
       {pill}
-      <Icon name="chevronRight" size={13} stroke={2.2} className="shrink-0 text-ink-3 transition-transform duration-150 group-hover:translate-x-0.5" />
+      <Icon name="chevronRight" size={13} stroke={2.2} className={cx("shrink-0 text-ink-3 transition-transform duration-150 group-hover:translate-x-0.5", onClose && "group-hover/close:opacity-0")} />
     </a>
   );
-  if (!below) return link;
+  const close = onClose && (
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label={closeLabel ?? t("home.close_agent")}
+      title={closeLabel ?? t("home.close_agent")}
+      className="absolute top-1.5 right-1.5 z-10 flex size-6 items-center justify-center rounded-[6px] text-ink-3 opacity-0 transition-opacity duration-150 hover:bg-hover hover:text-ink focus-visible:opacity-100 group-hover/close:opacity-100 [@media(hover:none)]:opacity-100"
+    >
+      <Icon name="x" size={12} stroke={2.2} />
+    </button>
+  );
+  if (!below) return (
+    <div className="group/close relative">
+      {link}
+      {close}
+    </div>
+  );
   return (
     // the capsule shades while the link part is hovered, not while a button is
-    <div className="rounded-card bg-surface shadow-card transition-colors duration-150 has-[>a:hover]:bg-inset" style={enter}>
+    <div className="group/close relative rounded-card bg-surface shadow-card transition-colors duration-150 has-[>a:hover]:bg-inset" style={enter}>
       {link}
       {below}
+      {close}
     </div>
   );
 }

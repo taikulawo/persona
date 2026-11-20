@@ -104,23 +104,27 @@
 [data-terminal-scheme="light"], :root {
   --assistant-dock-open-max: calc(var(--kb-h) * 0.82);
   --task-count-meter-height: 0.25rem;
-  --page: #fafafb;
+  /* Gray neutrals, not near-white: the page is the soft gray the eye rests on, the cards a step lighter than it, the
+     sidebar column the gray it always was. --hover-2, the open row's fill, is as dark as it goes while --ink-3 still
+     reads on it at 4.5:1, so --canvas stays where it is: a darker column would put the selected row within a hair of
+     its own background. */
+  --page: #eef0f2;
   --canvas: #f1f2f3;
-  --surface: #fff;
-  --inset: #f7f8f9;
+  --surface: #fbfbfc;
+  --inset: #f3f5f6;
   --hover: #f4f5f6;
   --hover-2: #e7e9eb;
   --ink: #1f2124;
   --ink-2: #62656b;
   --ink-3: #66696f;
-  --line: #ecedef;
-  --line-strong: #e0e2e5;
-  --field: #f2f2f3;
+  --line: #e2e6ea;
+  --line-strong: #d6dbe0;
+  --field: #eff1f3;
   /* A dropdown's arrow (#2314, the select rule below): ui/icons.tsx `chevron` stroked in --ink-3. A background image
      cannot read var(), so the color is written out here; ui/select-chevron.test.tsx keeps it equal to --ink-3. */
   --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2366696f' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   --stripe: #49494913;
-  --stripe-bg: #f5f5f5;
+  --stripe-bg: #f5f7f8;
   --accent: #0285ff;
   --accent-ink: #0166cc;
   /* Semantic status tints stay pale; approvals and Needs you use explicit neutral surfaces.
@@ -131,7 +135,7 @@
   --orange: #a64c00;
   --orange-tint: #fdf1e5;
   --red: #bd3038;
-  --red-tint: #f7f8f9;
+  --red-tint: #f3f5f6;
   --attention: #8f5c00;
   --danger-fill: #bd3038;
   /* The AI role (iOS Theme.ai): what the AI runs on its own, such as ultracode's workflow icon (#3428) and a
@@ -340,7 +344,7 @@ body {
 
 
 /* ── Persona additions ──────────────────────────────────── */
-[data-terminal-scheme="light"], :root { --status-needs: var(--attention); --status-working: var(--orange); --status-waiting: color-mix(in srgb, var(--status-working) 55%, var(--ink-3)); --status-unread: var(--green); --status-idle: var(--ink-3); --user-bubble: #dceaff; --neutral-bubble: #f0f1f3; --term-magenta: #a347ba; --term-cyan: #0f8a9c; --term-bg: #1b1c1f; --term-fg: #e6e7e9; }
+[data-terminal-scheme="light"], :root { --status-needs: var(--attention); --status-working: var(--orange); --status-waiting: color-mix(in srgb, var(--status-working) 55%, var(--ink-3)); --status-unread: var(--green); --status-idle: var(--ink-3); --user-bubble: #dceaff; --neutral-bubble: #f7f8fa; --term-magenta: #a347ba; --term-cyan: #0f8a9c; --term-bg: #1b1c1f; --term-fg: #e6e7e9; }
 [data-terminal-scheme="dark"], .dark { --user-bubble: #1d3557; --neutral-bubble: #2c2d31; --term-magenta: #c678dd; --term-cyan: #4fb6c4; --term-bg: #141517; --term-fg: #e6e7e9; }
 ::highlight(persona-comment) { background-color: color-mix(in srgb, var(--accent) 20%, transparent); }
 ::highlight(persona-comment-flash) { background-color: color-mix(in srgb, var(--accent) 36%, transparent); }

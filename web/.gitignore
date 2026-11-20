@@ -1,6 +1,8 @@
-node_modules
-dist
+# Build output and dependencies (npm ci from the committed lockfile)
+node_modules/
+dist/
+
+# The build's staging and generated assets
+.build/
+public/pake/
 *.tsbuildinfo
-/public/pake/client.wasm
-/public/pake/wasm_exec.js
-/public/pake/THIRD_PARTY_NOTICES.txt

@@ -78,9 +78,13 @@ VERSION="$(git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null ||
 TARGETS=("$@")
 [ ${#TARGETS[@]} -eq 0 ] && read -ra TARGETS <<< "$PERSONA_MACHINES"
 
-# web_deps (in web/): npm ci when there is no node_modules or package-lock.json changed since the last install, so a
-# pull that adds or bumps a dependency builds with it. npm's own node_modules/.package-lock.json never equals
-# package-lock.json (no root entry, no optional packages for other platforms): the lockfile's hash is kept instead.
+# The web client this deploy builds and uploads: web/ (docs/web/web.md). This fork keeps its changes there as commits
+# on top of upstream's tree, so one merge of upstream updates both the server and the client.
+WEB_DIR=web
+
+# web_deps (in the web client's tree): npm ci when there is no node_modules or package-lock.json changed since the last
+# install, so a pull that adds or bumps a dependency builds with it. npm's own node_modules/.package-lock.json never
+# equals package-lock.json (no root entry, no optional packages for other platforms): the lockfile's hash is kept instead.
 web_deps() {
   local want
   want=$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' package-lock.json)
@@ -88,25 +92,25 @@ web_deps() {
   npm ci --no-audit --no-fund && printf '%s\n' "$want" > node_modules/.persona-lock-sha256
 }
 
-# build_web: the web client's dependencies and build (web/dist), before any machine is touched (#1728): when it fails
-# nothing is installed, and its output is printed (the prebuild privacy scan prints its hits on stdout).
+# build_web: the web client's dependencies and build ($WEB_DIR/dist), before any machine is touched (#1728): when it
+# fails nothing is installed, and its output is printed (the prebuild privacy scan prints its hits on stdout).
 build_web() {
-  [ -f ../web/package.json ] || return 0
+  [ -f "../$WEB_DIR/package.json" ] || return 0
   local log
   log=$(mktemp)
-  if ! (cd ../web && web_deps && npm run build) >"$log" 2>&1; then
+  if ! (cd "../$WEB_DIR" && web_deps && npm run build) >"$log" 2>&1; then
     cat "$log" >&2
     rm -f "$log"
     echo "web: build failed (output above); nothing was deployed" >&2
     exit 1
   fi
   rm -f "$log"
-  echo "built web"
+  echo "built $WEB_DIR"
 }
 
 # upload_web: the built web client (build_web) replaces the old one atomically within the hub's selected state root.
 upload_web() {
-  [ -f ../web/package.json ] || return 0
+  [ -f "../$WEB_DIR/package.json" ] || return 0
   # macOS tar packs each file's extended attributes (build output carries com.apple.provenance), useless on the hub:
   # COPYFILE_DISABLE stops the ._<name> AppleDouble entries GNU tar unpacks as files, --no-xattrs the LIBARCHIVE.xattr
   # pax headers GNU tar drops with a warning per file. GNU tar takes --no-xattrs too.
@@ -114,7 +118,7 @@ upload_web() {
   root=$(python3 ../scripts/persona_identity.py --service hub --prepare --prefix -)
   script="$root
 "'set -e; root=$PERSONA_HOME; rm -rf "$root/web.new"; mkdir -p "$root/web.new"; tar -xzf - -C "$root/web.new"; rm -rf "$root/web.old"; [ ! -d "$root/web" ] || mv "$root/web" "$root/web.old"; mv "$root/web.new" "$root/web"; rm -rf "$root/web.old"'
-  COPYFILE_DISABLE=1 tar --no-xattrs -C ../web/dist -czf - . | ssh "$PERSONA_HUB_SSH" "$script"
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "../$WEB_DIR/dist" -czf - . | ssh "$PERSONA_HUB_SSH" "$script"
   echo "web: deployed to the hub state root"
 }
 if [ "${TARGETS[*]}" = web ]; then build_web; upload_web; exit 0; fi

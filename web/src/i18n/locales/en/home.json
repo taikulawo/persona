@@ -40,7 +40,6 @@
   "agent_preview": "{agent}: {preview}",
   "answered": "Answered: {answer}",
   "permission_detail": "{tool}: {what}",
-  "tasks": "Tasks in progress",
   "tasks_all": "See all ›",
   "task_agents_more": "+{count}",
   "continue": "Continue",
@@ -59,5 +58,12 @@
   "computer_offline_detail": "Computer unavailable: {reason}. Open its setup to reconnect it.",
   "setup_needed": "Setup needed",
   "open_setup": "Open setup",
-  "arrange": "Arrange Overview"
+  "arrange": "Arrange Overview",
+  "close_agent": "Close this agent",
+  "delete_agent": "Delete this agent",
+  "empty_needs_you": "Nothing is waiting on you. An agent asking for approval or an answer shows up here.",
+  "empty_working": "No agent is working right now.",
+  "empty_awaits_reply": "No agent is waiting for your reply.",
+  "recently_viewed": "Recently viewed",
+  "recently_viewed_remove": "Remove from Recently viewed"
 }

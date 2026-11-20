@@ -167,9 +167,8 @@ function reveal(el: HTMLElement): boolean {
     if (o !== "auto" && o !== "scroll") continue;
     const r = el.getBoundingClientRect(),
       b = p.getBoundingClientRect();
-    // a row under the pinned Persona row (#5581) is not in view; that row itself always is
-    const pinned = p.querySelector<HTMLElement>(":scope > [data-sidebar-sticky]");
-    let top = pinned && !pinned.contains(el) ? pinned.getBoundingClientRect().bottom : b.top;
+    // a row under a pinned group heading is not in view
+    let top = b.top;
     for (let group = el.closest("[data-sidebar-group]"); group; group = group.parentElement?.closest("[data-sidebar-group]") ?? null) {
       const heading = group.querySelector<HTMLElement>(":scope > [data-sidebar-group-heading]");
       if (heading && !heading.contains(el)) top = Math.max(top, heading.getBoundingClientRect().bottom);
@@ -179,20 +178,6 @@ function reveal(el: HTMLElement): boolean {
     return true;
   }
   return false;
-}
-
-/** Keep group headings below Persona at every text size, without doing layout work on scroll. The observer's first
- *  report, after the browser's own layout and before the frame is painted, sets it: reading the row's height here made
- *  the browser lay out the whole sidebar there and then. */
-function useStickyTop(ref: React.RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const nav = ref.current;
-    const pinned = nav?.querySelector<HTMLElement>(":scope > [data-sidebar-sticky]");
-    if (!nav || !pinned) return;
-    const observer = new ResizeObserver(([e]) => nav.style.setProperty("--sidebar-sticky-top", `${e?.borderBoxSize?.[0]?.blockSize ?? pinned.getBoundingClientRect().height}px`));
-    observer.observe(pinned);
-    return () => { observer.disconnect(); nav.style.removeProperty("--sidebar-sticky-top"); };
-  }, [ref]);
 }
 
 /** The gliding highlight under a list of rows (Beautiful UI's Sidebar Nav): rows register under their keys, and the
@@ -405,7 +390,6 @@ export function Sidebar({ route, onSearch, onNewAgent, onNavigate, workspaceActi
   // open conversation, so folding never hides where a message lands. The Agents block's Recent uses another key.
   const [recentFolded, toggleRecent] = useFolded("recent-chats", false, { holds: recent.some((c) => activeKey === `j:${c.session_id}`) });
   const { nav, reg, hover, highlight } = useGlide(activeKey);
-  useStickyTop(nav);
   const go = useGo(onNavigate);
   const [holdsSeen, setHoldsSeen] = useState(false);
 
@@ -451,101 +435,100 @@ export function Sidebar({ route, onSearch, onNewAgent, onNavigate, workspaceActi
         </button>
       </div>
 
-      {/* scroll-pt: a row reached by Tab doesn't stop under the pinned Persona row — about 62px with its 主对话 line
-          (4 + 48 + 1 gap + 1 line + 8 margins), 58px on a coarse pointer (44px touch row): 64px covers both */}
-      {/* isolate: the rows' own layers (the sticky Persona row and group headers at z-30, chips, segments) stay inside this
-          column, so the usage popover that opens upward over it from the bottom is never drawn under them */}
+      {/* isolate: the rows' own layers (the group headers at z-30, chips, segments) stay inside this column, so the usage
+          popover that opens upward over it from the bottom is never drawn under them */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={nav} data-sidebar-rows data-row-scroller onMouseLeave={() => hover(null)} className="relative isolate min-h-0 flex-1 scroll-pt-16 overflow-y-auto overscroll-contain px-2.5 pb-3">
+      <div ref={nav} data-sidebar-rows data-row-scroller onMouseLeave={() => hover(null)} className="relative isolate min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 pb-3">
         {highlight}
-        {/* the main conversation is the column's first row, Main chat with the home symbol, and only there (#2004, #5109); it
-            stays at the top while the rest scrolls (#5581), with a solid divider above the sticky groups */}
-        <div data-sidebar-sticky className="sticky top-0 z-30 flex flex-col gap-px bg-canvas pt-1">
-          <PersonaRow reg={reg} hover={hover} active={activeKey === "persona"} go={go} main={mainConversation} chord={bindings.persona} waiting={mainWaiting.count} onMenu={onConvMenu} />
-          <span aria-hidden data-persona-divider className="mx-2 my-1 h-px shrink-0 bg-line" />
-        </div>
         {/* a phone's drawer has Pages as its grid of icons; every other group (#9071) is a section, as on a wide screen */}
         {narrow && <NavGrid pages={sections.find((g) => !g.id)?.pages ?? []} more={more} activeKey={activeKey} go={go} onNavigate={onNavigate} />}
         {sections
           .filter((g) => (g.id ? g.pages.length > 0 : !narrow))
           .map((g, i) => <PageGroup key={g.id || "pages"} group={g} more={g.id ? [] : more} first={i === 0 && !narrow} reg={reg} hover={hover} activeKey={activeKey} go={go} />)}
 
-        {chats && (
-          <Section
-            top
-            title={t("sidebar.persona_chats")}
-            folded={personaFolded}
-            onToggle={togglePersona}
-            // New chat lives with the chats it makes (#3231, after #2303 moved it above the main chat): the compose icon at
-            // the end of the section's title, as on the phone's sidebar, folded or not
-            right={
-              <>
-                {/* folded, what the leaders have going stays: the working arc while anything under one runs, and their
-                    tasks waiting on you (#6626: the arc, never "在做 N" as well) */}
-                {(countsLabel(leaderTotal, t) || (personaFolded && leaderTotal.running)) && (
-                  <span data-direction-counts data-running={leaderTotal.running || undefined} className="flex min-w-0 items-center gap-1 text-[11px] tabular-nums text-ink-3">
-                    {leaderTotal.running && <StatusMark state="working" size="sm" />}
-                    <span className="truncate">{countsLabel(leaderTotal, t)}</span>
-                  </span>
-                )}
-                <SectionAdd icon="compose" label={t("sidebar.new_chat")} to={{ name: "persona-new" }} go={go} active={activeKey === "j:new"} />
-              </>
-            }
-          >
-            <div className="sidebar-indent">
-              {directions.length > 0 && (
-                <>
-                  <SubHeading label={t("sidebar.directions")} />
-                  <div className="sidebar-indent">
-                    {directions.map((d) => <SidebarDirectionRow key={d.id} id={d.id} name={directionName(d)} row={directionRow(d)} reg={reg} hover={hover} go={go} onNavigate={onNavigate} />)}
-                  </div>
-                </>
-              )}
-              {arranging ? ownChats.length > 0 && (
-                <Suspense fallback={null}>
-                  <SidebarConversationArrange rows={ownChats} row={recentRow} onClose={() => setArranging(false)} />
-                </Suspense>
-              ) : recent.length > 0 && (
-                <>
-                  <SubHeading label={t("sidebar.recent_chats")} folded={recentFolded} onToggle={toggleRecent} help={t("sidebar.recent_chats_help")} />
-                  <Collapse open={!recentFolded} sidebarFold>
-                    <div className="sidebar-indent" inert={recentFolded || undefined}>
-                      {recent.map(recentRow)}
-                      {(recentLeft > 0 || recentLess) && (
-                        <div className="relative z-10 flex flex-wrap">
-                          {recentLeft > 0 && (
-                            <button type="button" onClick={() => setRecentMore(recentMore + 1)} className={MORE_BUTTON}>
-                              {t("sidebar.show_more", { count: Math.min(recentCount, recentLeft) })}
-                            </button>
-                          )}
-                          {recentLess && (
-                            <button type="button" onClick={() => setRecentMore(0)} className={MORE_BUTTON}>
-                              {t("sidebar.show_less")}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </Collapse>
-                </>
-              )}
-              {assistant && (
-                <NavRow k="history" reg={reg} hover={hover} active={activeKey === "history"} to={{ name: "history" }} go={go} icon="list"
-                  label={t("sidebar.all_chats")}
-                  hintCount={unarchived > 0 ? {
-                    n: unarchived,
-                    label: t("sidebar.unarchived_chat_count", { count: unarchived }),
-                  } : undefined} />
-              )}
-            </div>
-          </Section>
-        )}
-
         <PersonalAgents reg={reg} hover={hover} activeKey={activeKey} go={go} />
+
+        {/* The main conversation's row sits on its own, right above the Agents block (the owner moved it there; the
+            rest of the Persona chats block, the leaders, Recent and All chats, stays the column's last block). It is
+            drawn before the hub names an assistant, so it is there from the first paint. */}
+        <div data-persona-main className="mt-3">
+          <PersonaRow reg={reg} hover={hover} active={activeKey === "persona"} go={go} main={mainConversation} chord={bindings.persona} waiting={mainWaiting.count} onMenu={onConvMenu} />
+        </div>
 
         {workBrowserReady ? <PendingAgents route={route} reg={reg} hover={hover} go={go} onNewAgent={onNewAgent} onNavigate={onNavigate} />
           : !(narrow && route.name === "agent-list") && <AgentsBlock reg={reg} hover={hover} activeKey={activeKey} go={go} onNewAgent={onNewAgent} onNavigate={onNavigate} workspaceActions={workspaceActions} foldable onHoldsSeen={setHoldsSeen} />}
-        {!workBrowserReady && <NavRow k="terminal" reg={reg} hover={hover} active={activeKey === "terminal"} to={{ name: "terminal" }} go={go} label={t("work-entry.title")} icon="clock" />}
+
+        {/* The rest of the Persona chats block: the leaders, Recent and All chats (the main conversation's row moved up
+            above the Agents block). The block is drawn before the hub names an assistant, so it is there from the first
+            paint. */}
+        <Section
+          top
+          title={t("sidebar.persona_chats")}
+          folded={personaFolded}
+          onToggle={togglePersona}
+          // New chat lives with the chats it makes (#3231): the compose icon at the end of the section's title; only once
+          // there is an assistant
+          right={
+            <>
+              {/* folded, what the leaders have going stays: the working arc while anything under one runs, and their
+                  tasks waiting on you (#6626: the arc, never "在做 N" as well) */}
+              {personaFolded && (leaderTotal.running || countsLabel(leaderTotal, t)) && (
+                <span data-direction-counts data-running={leaderTotal.running || undefined} className="flex min-w-0 items-center gap-1 text-[11px] tabular-nums text-ink-3">
+                  {leaderTotal.running && <StatusMark state="working" size="sm" />}
+                  <span className="truncate">{countsLabel(leaderTotal, t)}</span>
+                </span>
+              )}
+              {chats && <SectionAdd icon="compose" label={t("sidebar.new_chat")} to={{ name: "persona-new" }} go={go} active={activeKey === "j:new"} />}
+            </>
+          }
+        >
+          <div className="sidebar-indent">
+            {directions.length > 0 && (
+              <>
+                <SubHeading label={t("sidebar.directions")} />
+                <div className="sidebar-indent">
+                  {directions.map((d) => <SidebarDirectionRow key={d.id} id={d.id} name={directionName(d)} row={directionRow(d)} reg={reg} hover={hover} go={go} onNavigate={onNavigate} />)}
+                </div>
+              </>
+            )}
+            {arranging ? ownChats.length > 0 && (
+              <Suspense fallback={null}>
+                <SidebarConversationArrange rows={ownChats} row={recentRow} onClose={() => setArranging(false)} />
+              </Suspense>
+            ) : recent.length > 0 && (
+              <>
+                <SubHeading label={t("sidebar.recent_chats")} folded={recentFolded} onToggle={toggleRecent} help={t("sidebar.recent_chats_help")} />
+                <Collapse open={!recentFolded} sidebarFold>
+                  <div className="sidebar-indent" inert={recentFolded || undefined}>
+                    {recent.map(recentRow)}
+                    {(recentLeft > 0 || recentLess) && (
+                      <div className="relative z-10 flex flex-wrap">
+                        {recentLeft > 0 && (
+                          <button type="button" onClick={() => setRecentMore(recentMore + 1)} className={MORE_BUTTON}>
+                            {t("sidebar.show_more", { count: Math.min(recentCount, recentLeft) })}
+                          </button>
+                        )}
+                        {recentLess && (
+                          <button type="button" onClick={() => setRecentMore(0)} className={MORE_BUTTON}>
+                            {t("sidebar.show_less")}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </Collapse>
+              </>
+            )}
+            {assistant && (
+              <NavRow k="history" reg={reg} hover={hover} active={activeKey === "history"} to={{ name: "history" }} go={go} icon="list"
+                label={t("sidebar.all_chats")}
+                hintCount={unarchived > 0 ? {
+                  n: unarchived,
+                  label: t("sidebar.unarchived_chat_count", { count: unarchived }),
+                } : undefined} />
+            )}
+          </div>
+        </Section>
       </div>
       <SeenRowsNoticeHost shown={holdsSeen} onNavigate={onNavigate} />
       </div>
@@ -585,8 +568,10 @@ function PendingAgents({ route, reg, hover, go, onNewAgent, onNavigate }: {
   );
 }
 
-/** The phone's "Agents" page (#1996): the sidebar's Agents block, the same components, filling the page. */
-export function AgentsList({ route, onNewAgent, workspaceActions }: { route: Route; onNewAgent: () => void; workspaceActions?: WorkspaceTreeActions }) {
+/** The phone's "Agents" page (#1996): the sidebar's Agents block, the same components, filling the page. Sessions and
+ *  Terminal draws it too, as its Sessions list (views/terminal/TerminalPage.tsx), so both lists are the same list with
+ *  the same groupings; `entry` is the row under it that opens Sessions and Terminal itself, left out there. */
+export function AgentsList({ route, onNewAgent, workspaceActions, entry = true, preview }: { route: Route; onNewAgent: () => void; workspaceActions?: WorkspaceTreeActions; entry?: boolean; preview?: number }) {
   const activeKey = useActiveKey(route);
   const { nav, reg, hover, highlight } = useGlide(activeKey);
   const go = useGo();
@@ -599,15 +584,13 @@ export function AgentsList({ route, onNewAgent, workspaceActions }: { route: Rou
   useScrollMemory(scroller, "/agents");
   const [holdsSeen, setHoldsSeen] = useState(false);
   return (
-    <div className="relative flex h-full flex-col">
-      <div ref={scroller} data-row-scroller className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div ref={nav} onMouseLeave={() => hover(null)} className="relative mx-auto max-w-[640px] px-2.5 pb-6">
-          {highlight}
-          {none ? <NoComputers body={t("agentspage.no_computers_body")} onAdd={adding.open} /> : <AgentsBlock reg={reg} hover={hover} activeKey={activeKey} go={go} onNewAgent={onNewAgent} workspaceActions={workspaceActions} add={false} onHoldsSeen={setHoldsSeen} />}
-          <NavRow k="terminal" reg={reg} hover={hover} active={activeKey === "terminal"} to={{ name: "terminal" }} go={go} label={t("work-entry.title")} icon="clock" />
-        </div>
-        {adding.dialog}
+    <div ref={scroller} data-row-scroller className="h-full overflow-y-auto overscroll-contain">
+      <div ref={nav} onMouseLeave={() => hover(null)} className="relative mx-auto max-w-[640px] px-2.5 pb-6">
+        {highlight}
+        {none ? <NoComputers body={t("agentspage.no_computers_body")} onAdd={adding.open} /> : <AgentsBlock reg={reg} hover={hover} activeKey={activeKey} go={go} onNewAgent={onNewAgent} workspaceActions={workspaceActions} add={false} preview={preview} onHoldsSeen={setHoldsSeen} />}
+        {entry && <NavRow k="terminal" reg={reg} hover={hover} active={activeKey === "terminal"} to={{ name: "terminal" }} go={go} label={t("work-entry.title")} icon="terminal" />}
       </div>
+      {adding.dialog}
       <SeenRowsNoticeHost shown={holdsSeen} />
     </div>
   );
@@ -716,7 +699,10 @@ function MorePages({ more, reg, hover, activeKey, go }: { more: NavPage[]; reg: 
  *  states or todos) and "Recent". The drawer and the phone's Agents page both show it. `add`: the title row's "+". */
 /** What Settings › Agents turned on and what the Filter holds, read once by AgentsBlock for whichever list it draws. */
 type AgentsDisplayProps = { showFilter: boolean; dimFilters: AgentDimensionFilters; chatList: boolean; /** the hub's display settings, for the ⋯ menu's switches (null: an older hub, or not read yet) */ displayValue: AgentsDisplay | null };
-type AgentsBlockProps = { workspaceActions?: WorkspaceTreeActions; reg: RegFn; hover: (k: string | null) => void; activeKey: string; go: GoFn; onNewAgent: () => void; onNavigate?: () => void; add?: boolean; foldable?: boolean; chooseGrouping?: (g: AgentGrouping) => void; onHoldsSeen?: (held: boolean) => void };
+type AgentsBlockProps = { workspaceActions?: WorkspaceTreeActions; reg: RegFn; hover: (k: string | null) => void; activeKey: string; go: GoFn; onNewAgent: () => void; onNavigate?: () => void; add?: boolean; foldable?: boolean; chooseGrouping?: (g: AgentGrouping) => void; onHoldsSeen?: (held: boolean) => void;
+  /** How many rows each open section shows before "Load more": a sidebar section's preview of six by default, and a
+   *  list filling a page of its own (Sessions and Terminal) its page's worth. */
+  preview?: number };
 
 /** The to-dos could not be read and none are known (audit item 27): By to-do has nothing to group by, so it shows By
  *  status for now, saying why with Retry (TodosUnread); a later read that answers brings it back. */
@@ -864,7 +850,7 @@ function PagedFilterChips({ filters, machines }: { filters: AgentDimensionFilter
   return <AgentFilterChips filters={filters} onChange={setAgentListFilters} facets={facets} />;
 }
 
-function BoundedAgentsBlock({ reg, hover, activeKey, go, onNewAgent, onNavigate, add = true, grouping, todosUnread = false, chooseGrouping, showFilter, dimFilters, chatList, displayValue, onHoldsSeen }: AgentsBlockProps & AgentsDisplayProps & { grouping: Exclude<AgentGrouping, "repo">; /** By to-do shown by status: its to-dos cannot be read */ todosUnread?: boolean; chooseGrouping: (g: AgentGrouping) => void }) {
+function BoundedAgentsBlock({ reg, hover, activeKey, go, onNewAgent, onNavigate, add = true, grouping, todosUnread = false, chooseGrouping, showFilter, dimFilters, chatList, displayValue, onHoldsSeen, preview }: AgentsBlockProps & AgentsDisplayProps & { grouping: Exclude<AgentGrouping, "repo">; /** By to-do shown by status: its to-dos cannot be read */ todosUnread?: boolean; chooseGrouping: (g: AgentGrouping) => void }) {
   const machines = useStore(selectSidebarMachines);
   const mutes = useStore((s) => s.mutes);
   const scope = useScope();
@@ -998,10 +984,11 @@ function BoundedAgentsBlock({ reg, hover, activeKey, go, onNewAgent, onNavigate,
     filters: narrowed,
     bar: <GroupingBar groupings={groupings} selection={grouping} onChoose={chooseGrouping} />,
     query: listQuery,
+    preview,
     // the to-dos' failure under the chips, lined up with the list's own errors below (the chips' row is padded)
     chips: <>{showFilter && <PagedFilterChips filters={dimFilters} machines={machines} />}{todosUnread && <div className="-mx-1"><TodosUnread /></div>}</>,
     heldSeen: pagedHeld,
-  }), [grouping, todoNames, groupings, chooseGrouping, quick, rowOrder, byUpdate, engaged, narrowed, listQuery, showFilter, dimFilters, machines, todosUnread, pagedHeld]);
+  }), [grouping, todoNames, groupings, chooseGrouping, quick, rowOrder, byUpdate, engaged, narrowed, listQuery, preview, showFilter, dimFilters, machines, todosUnread, pagedHeld]);
   return <div data-sidebar-agents ref={groupsRef}>
     {/* the complete list's title row (#6662): fold all, the ⋯ with its sorts and the archived Agents, and "+" */}
     <div className={cx(SESSION_LIST_STYLE.heading, TITLE_ROW_TOUCH)}>

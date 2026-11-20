@@ -24,6 +24,7 @@ import { SettingsRows } from "../../core/SettingsRows";
 import { forgetModuleSwitches, setModuleSwitchedOff } from "../../core/module-switch";
 import { t } from "../../i18n";
 import { setSidebarCollapsed } from "../../lib/layout";
+import { setPageShown } from "../../lib/sidebar-pages";
 import { href, parse } from "../../lib/router";
 import { getState, reset, subscribe } from "../../lib/store";
 import { Sidebar } from "../../views/Sidebar";
@@ -46,6 +47,9 @@ const flush = async () => {
   for (let i = 0; i < 12; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
 const links = () => [...host.querySelectorAll<HTMLAnchorElement>("a")].map((a) => a.textContent?.trim() ?? "");
+// this fork keeps only Overview, Sessions and Terminal and Settings by default: a module's entry waits under More,
+// so the tests that read its place in the list bring the pages they name back into it
+const listed = () => { for (const k of ["inbox", "messages"]) setPageShown(k, true); };
 const sidebar = async () => {
   act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
   await flush();
@@ -81,6 +85,7 @@ afterEach(() => {
 describe("the lark module", () => {
   it("shows its entry after Inbox only while this browser's switch is on, without loading its code", async () => {
     registerModule(counted());
+    listed();
     await sidebar();
     expect(links()).not.toContain(MESSAGES());
     act(() => setLarkHome(true));
@@ -140,6 +145,7 @@ describe("the lark module", () => {
 
   it("follows the hub flag module.lark", async () => {
     setLarkHome(true);
+    listed();
     registerModule(counted());
     expect(lark.feature).toBe("module.lark");
     setState({ features: [MODULES_FEATURE, "lark"], loaded: true });

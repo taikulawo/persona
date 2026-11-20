@@ -13,6 +13,7 @@ vi.hoisted(() => {
 });
 import { COLLAPSED_KEY, getLayout, setSidebarCollapsed, useLayout } from "../lib/layout";
 import { setAllFolded } from "../lib/sidebar-api";
+import { setPageShown } from "../lib/sidebar-pages";
 import { refresh, reset } from "../lib/store";
 import type { AssistantInfo, Session } from "../lib/types";
 import { checkBinding, eventChord, getBindings, matchShortcut } from "../lib/shortcuts";
@@ -70,6 +71,8 @@ describe("folding the whole sidebar", () => {
   });
 
   it("the rail keeps the pages as icons, their counts as dots, and its own way back", async () => {
+    // every page in the list: this fork keeps only Overview, Sessions and Terminal and Settings by default
+    for (const k of ["inbox", "routines", "kb", "machines"]) setPageShown(k, true);
     act(() => root.render(<SidebarRail route={{ name: "settings" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
     const links = [...host.querySelectorAll("nav a")].map((a) => a.getAttribute("aria-label"));
@@ -143,6 +146,8 @@ describe("localized page names in the drawer and desktop sidebar (#3579)", { tim
   ].map((l) => ({ ...l, full: withHealth(l.full), short: withHealth(l.short) }));
   const paths = withHealth(["/overview", "/inbox", "/health", "/routines", "/kb", "/machines"]);
   const pageLink = (path: string) => host.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!;
+  // the pages these tests name are in the list by choice: this fork keeps only Overview, Sessions and Terminal and Settings
+  const listed = () => { for (const k of ["inbox", "health", "routines", "kb", "machines"]) setPageShown(k, true); };
   function DrawerPages() {
     const { pages } = useNavPages();
     return <NavGrid pages={pages} activeKey="home" go={() => () => {}} />;
@@ -151,6 +156,7 @@ describe("localized page names in the drawer and desktop sidebar (#3579)", { tim
   afterEach(() => initI18n("zh-Hans"), 30_000);
 
   it.each(locales)("uses short visible names and full accessible names in $lang", async ({ lang, full, short }) => {
+    listed();
     await initI18n(lang);
     act(() => root.render(<DrawerPages />));
     await flush();
@@ -164,6 +170,7 @@ describe("localized page names in the drawer and desktop sidebar (#3579)", { tim
   });
 
   it.each(locales)("keeps full names in desktop rows and the icon rail in $lang", async ({ lang, full }) => {
+    listed();
     await initI18n(lang);
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
@@ -230,8 +237,6 @@ describe("folding a block of the sidebar", () => {
     expect(title.getAttribute("aria-expanded")).toBe("false");
     expect(localStorage.getItem("fold:pages")).toBe("1");
     expect(sectionBody("页面").hasAttribute("inert")).toBe(true);
-    // the Persona row stays above it
-    expect(host.querySelector('a[aria-description="Persona 的主对话"]')).not.toBeNull();
   });
 
   it("gives a section and its chevron the same fold tokens in both directions", async () => {
@@ -337,7 +342,7 @@ describe("the Agents fold-all button (#3027, #6447)", () => {
   });
 });
 
-describe("the main conversation: the column's first row, Main chat with its home symbol (#10544)", () => {
+describe("the main conversation: the Persona chats block's first row, Main chat with its home symbol (#10544)", () => {
   const conv = (id: string, title: string): Session => ({ machine_id: "hub", session_id: id, title, cwd: "/", status: "idle", state: "idle", assistant: true, pending_interactions: id === "main" ? 2 : 0 });
   const assistant: AssistantInfo = { machine_id: "hub", main: "main", leaders: ["c1"], conversations: [conv("main", "Persona"), conv("c1", "整理周报")] };
   const block = (title: string) => button(title)!.closest(".mt-1, .mt-3") as HTMLElement;
@@ -368,9 +373,8 @@ describe("the main conversation: the column's first row, Main chat with its home
     expect(block("Persona 对话").contains(icon)).toBe(true);
     const chatRows = [...block("Persona 对话").querySelectorAll("a")];
     expect(chatRows.some((a) => a.textContent?.includes("整理周报"))).toBe(true);
-    const all = [...host.querySelectorAll("a")];
-    expect(all.indexOf(icon)).toBeGreaterThan(all.indexOf(mainRow()));
-    expect(host.querySelector("[data-sidebar-sticky]")!.contains(icon)).toBe(false);
+    // the icon is in the block's heading, above its rows
+    expect(block("Persona 对话").querySelector(".group\\/sec")!.contains(icon)).toBe(true);
     act(() => button("Persona 对话")!.click());
     await flush();
     expect(newChats().filter((a) => !a.closest("[inert]"))).toHaveLength(1);
@@ -386,10 +390,12 @@ describe("the main conversation: the column's first row, Main chat with its home
     expect(newChats()[0].getAttribute("aria-current")).toBe("page");
   });
 
-  it("is the first row, above the pages, with the app's mark, a 主对话 mark, a line under it, and nowhere else", async () => {
+  it("is on its own above the Agents block, with the app's mark and a 主对话 mark", async () => {
     await load();
-    const rows = [...host.querySelectorAll<HTMLAnchorElement>("[data-sidebar-rows] a")];
-    expect(rows[0]).toBe(mainRow());
+    // this fork moved the main row out of the Persona chats block: it sits on its own, right above Agents
+    expect(block("Persona 对话").contains(mainRow())).toBe(false);
+    const agents = host.querySelector<HTMLElement>("[data-sidebar-agents]")!;
+    expect(mainRow().compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(mainRow().textContent).toContain("主对话");
     // One Main chat title instead of another assistant face and name.
     const mark = mainRow().querySelector("[data-row-line]:not([data-draft])");
@@ -397,25 +403,22 @@ describe("the main conversation: the column's first row, Main chat with its home
     expect(mainRow().querySelector('path[d^="M3 10.5 12 3"]')).not.toBeNull();
     expect(mainRow().querySelector("canvas,img")).toBeNull();
     expect(mainRow().textContent).toContain("2"); // its pending count
-    // the line parts it from the pages, which come after it
-    const line = host.querySelector("[data-persona-divider]")!;
-    expect(mainRow().compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(button("页面")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host.querySelectorAll('a[aria-description="Persona 的主对话"]')).toHaveLength(1);
-    expect(host.querySelectorAll("[data-persona-divider]")).toHaveLength(1);
     expect(host.querySelector('a[href="/persona/main"]')).toBeNull();
-    // "Persona chats"starts with the other conversations, the main one not in it
-    expect(block("Persona 对话").querySelector('a[aria-description="Persona 的主对话"]')).toBeNull();
+    // the block still holds the other conversations
     expect(block("Persona 对话").textContent).toContain("整理周报");
     // its ⋯ opens the conversation's menu
     expect(mainRow().parentElement!.querySelector('button[aria-label="对话的操作"]')).not.toBeNull();
   });
 
-  it("stays on show however 页面 and「Persona 对话」are folded", async () => {
+  it("stays out of both folds, and 页面 folding leaves it alone", async () => {
     await load();
-    act(() => button("Persona 对话")!.click());
     act(() => button("页面")!.click());
     expect(mainRow()).not.toBeNull();
+    expect(mainRow().closest("[inert]")).toBeNull();
+    // it is no longer one of the Persona chats block's rows, so folding that block leaves it open
+    act(() => button("Persona 对话")!.click());
+    await flush();
     expect(mainRow().closest("[inert]")).toBeNull();
   });
 
@@ -423,7 +426,8 @@ describe("the main conversation: the column's first row, Main chat with its home
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
-    expect(host.querySelector("[data-sidebar-rows] a")).toBe(mainRow());
-    expect(host.querySelector("[data-persona-divider]")).not.toBeNull();
+    // the block is there from the first paint; only New chat waits for the assistant
+    expect(host.querySelector('a[aria-description="Persona 的主对话"]')).not.toBeNull();
+    expect(host.querySelector('a[href="/persona/new"]')).toBeNull();
   });
 });

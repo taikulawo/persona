@@ -47,13 +47,19 @@ afterEach(() => {
 });
 
 describe("更多 in the sidebar", () => {
+  // This fork keeps Overview, Sessions and Terminal and Settings in the list (KEPT_BY_DEFAULT), so More is there from
+  // the first load; bringing every other page back into the list takes it away.
+  const bringBack = () => { for (const k of ["inbox", "health", "messages", "workspace-board", "todos", "routines", "kb", "machines"]) setPageShown(k, true); };
+
   it("is not there while every page is in the list", async () => {
+    bringBack();
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
     expect(moreButton()).toBeUndefined();
   });
 
   it.skipIf(!HEALTH)("holds the pages put away, folded, and opens to them", async () => {
+    bringBack();
     setPageShown("kb", false);
     setPageShown("health", false);
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
@@ -72,6 +78,7 @@ describe("更多 in the sidebar", () => {
   });
 
   it("opens by itself while one of its pages is open", async () => {
+    bringBack();
     setPageShown("kb", false);
     act(() => root.render(<Sidebar route={{ name: "kb" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
@@ -109,6 +116,7 @@ describe("更多 in the sidebar", () => {
   });
 
   it("is a ⋯ on the rail that lists them", async () => {
+    bringBack();
     setPageShown("kb", false);
     act(() => root.render(<SidebarRail route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
@@ -140,6 +148,9 @@ describe("设置 › 通用 › 侧栏", () => {
     act(() => root.render(<SidebarPagesGroup />));
     await flush();
     const sw = (name: string) => host.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="「${name}」放在侧栏上"]`)!;
+    // a page this fork keeps under More by default starts switched off
+    expect(sw("知识库").getAttribute("aria-checked")).toBe("false");
+    act(() => sw("知识库").click());
     expect(sw("知识库").getAttribute("aria-checked")).toBe("true");
     act(() => sw("知识库").click());
     expect(getSidebarPrefs().hidden).toEqual(["kb"]);

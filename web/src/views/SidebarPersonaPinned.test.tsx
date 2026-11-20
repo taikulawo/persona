@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-// The sidebar's Persona row (#5581): pinned at the top of the list while the rest scrolls, with a fog under it once rows
-// go beneath, and its shortcut (Mod+Alt+P by default, "Open Persona") shown on the row and following a rebinding.
+// The sidebar's Persona row: the main conversation's row, with its shortcut (Mod+Alt+P by default, "Open Persona") shown
+// on it and following a rebinding. This fork moved the Persona chats block to the bottom of the sidebar and, after that,
+// took the main conversation's row out of it: the row now sits on its own, right above the Agents block, so it is neither
+// pinned at the top (#5581 is the upstream arrangement) nor the last block's first row.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,26 +45,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the pinned Persona row", () => {
-  it("sits in a sticky box at the top of the scrolling list, the line under it, above the pages", async () => {
+describe("the Persona row", () => {
+  it("sits on its own above the Agents block, below the pages and outside the Persona chats block", async () => {
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));
     await flush();
     const list = host.querySelector<HTMLElement>("[data-sidebar-rows]")!;
-    const pinned = list.querySelector<HTMLElement>(":scope > [data-sidebar-sticky]")!;
-    expect(pinned.className).toMatch(/\bsticky\b/);
-    expect(pinned.className).toMatch(/\btop-0\b/);
-    // opaque, over the rows (z-10) and their ⋯ buttons (z-20) that scroll beneath it
-    expect(pinned.className).toMatch(/\bbg-canvas\b/);
-    expect(pinned.className).toMatch(/\bz-30\b/);
-    expect(pinned.contains(row())).toBe(true);
-    expect(pinned.querySelector("[data-persona-divider]")).not.toBeNull();
-    // it is the list's first block (after the highlight), so the pages and everything else scroll under it
-    expect([...list.children].filter((c) => c.getAttribute("aria-hidden") !== "true")[0]).toBe(pinned);
-    expect(pinned.textContent).not.toContain("页面");
-    // Tab stops a row below it: the pinned box is about 62px with the 主对话 line (4 + 48 + 1 + 1 + 8), 58px on a
-    // coarse pointer (44px touch row): 64px covers both
-    expect(list.className).toMatch(/(^| )scroll-pt-16( |$)/);
-    expect(list.className).not.toContain("scroll-pt-12");
+    // no box pins it at the top any more
+    expect(list.querySelector(":scope > [data-sidebar-sticky]")).toBeNull();
+    expect(row().textContent).toContain("主对话");
+    // it is in its own box, a direct child of the list, right before the Agents block
+    const box = row().closest<HTMLElement>("[data-persona-main]")!;
+    expect(box.parentElement).toBe(list);
+    const groups = [...list.querySelectorAll<HTMLElement>(":scope > [data-sidebar-group]")];
+    const pages = groups.find((g) => g.textContent?.includes("页面"))!;
+    const chats = groups.at(-1)!;
+    const agents = list.querySelector<HTMLElement>("[data-sidebar-agents]")!;
+    // after the pages …
+    expect(pages.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // … and before the Agents block, which follows it
+    expect(box.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // the Persona chats block is still last, but the main row is no longer in it
+    expect(chats.textContent).toContain("Persona 对话");
+    expect(chats.contains(row())).toBe(false);
   });
 
   it("keeps its selected state and its own hover fill (the gliding highlight passes under the pinned box)", async () => {

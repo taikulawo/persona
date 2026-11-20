@@ -25,10 +25,10 @@ type Items = readonly ArrangedItem<UIPlace>[];
 const TITLE: Record<SectionId, () => string> = {
   needs_you: () => stateName("needs_you"),
   waiting_on_computer: () => t("home.waiting_on_computer"),
-  in_progress: () => t("home.tasks"),
+  awaits_reply: () => stateName("awaits_reply"),
   working: () => stateName("working"),
   unread: () => stateName("unread"),
-  computers: () => t("home.computers"),
+  recently_viewed: () => t("home.recently_viewed"),
 };
 
 /** The heading over Overview being arranged (`onDone`), one card's controls (`card`) or a section's bar (`section`). */

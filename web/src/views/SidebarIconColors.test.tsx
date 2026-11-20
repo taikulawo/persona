@@ -53,6 +53,8 @@ function DrawerPages({ active = "home" }: { active?: string }) {
 beforeEach(() => {
   localStorage.clear();
   setSidebarCollapsed(false);
+  // every built-in page in the list: this fork keeps only Overview, Sessions and Terminal and Settings by default
+  for (const k of Object.values(BUILT_IN)) setPageShown(k, true);
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response("{}", { headers: { "Content-Type": "application/json" } }))));
   history.replaceState(null, "", "/");
   host = document.createElement("div");

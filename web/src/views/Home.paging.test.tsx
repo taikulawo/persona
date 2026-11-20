@@ -108,6 +108,7 @@ const summaryText = () => summary()?.querySelector("p")?.textContent ?? "";
 // the line's live region: its state while the agents are not known, empty once the counts sentence is shown
 const liveRegion = () => summary()?.querySelector("[role=status]")?.textContent;
 const retry = () => [...(summary()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "重试");
+// this fork draws no Computers section on the overview, so no machine line can carry a count: a wrong one is not shown
 const machineLine = () => host.querySelector("[data-machine-line]")?.textContent;
 
 beforeEach(() => {
@@ -141,10 +142,10 @@ afterEach(() => {
 });
 
 describe("Overview on a hub that pages its Agents list, with one assistant", () => {
-  it("counts the computer's agents once the list is read", async () => {
+  it("reads the list once, and lists no computer to count", async () => {
     await hello();
     expect(summaryText()).toBe("1 个工作中。");
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
+    expect(machineLine()).toBeUndefined(); // no computer is listed to count
     expect(reads.full).toBe(0); // one assistant: Overview reads no complete list
     // the counts sentence is not in the live region, which a screen reader would read out at every agent's change
     expect(liveRegion()).toBe("");
@@ -178,7 +179,7 @@ describe("Overview on a hub that pages its Agents list, with one assistant", () 
     expect(summaryText()).toBe("没能读到 Agent 的状态。");
     expect(liveRegion()).toBe("没能读到 Agent 的状态。"); // a screen reader hears the failure
     expect(retry()).toBeDefined();
-    expect(machineLine()).toBe("macOS 26.1"); // no "0 个 Agent"
+    expect(machineLine()).toBeUndefined(); // no computer, so no "0 个 Agent" either
     expect(host.textContent).not.toContain("一切就绪");
     expect(host.textContent).not.toContain("所有 Agent 都在等你");
     // an agent changes the list while the hub still fails: the read that starts keeps the failure and its Retry where
@@ -210,14 +211,13 @@ describe("Overview on a hub that pages its Agents list, with one assistant", () 
     await flush();
     expect(summaryText()).toBe("1 个工作中。");
     expect(retry()).toBeUndefined();
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
   });
 
-  it("shows the complete Agent count without downloading more pages", async () => {
+  it("asks for no complete list to count a computer on a hierarchy hub", async () => {
     counts.active_agents_by_machine = { mac: 2 };
     more = true;
     await hello({ hierarchy: true });
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
+    expect(machineLine()).toBeUndefined();
     expect(reads.counts.some((params) => params.get("roots") === "1")).toBe(true);
     expect(reads.page).toBe(1);
     expect(reads.full).toBe(0);
@@ -225,12 +225,12 @@ describe("Overview on a hub that pages its Agents list, with one assistant", () 
     expect(summaryText()).toBe("1 个工作中。");
   });
 
-  it("omits the machine count on a paging hub without hierarchy support", async () => {
+  it("lists no computer on a paging hub without hierarchy support", async () => {
     more = true;
     await hello();
     expect(reads.counts.length).toBeGreaterThan(0);
     expect(reads.counts.some((params) => params.has("roots"))).toBe(false);
-    expect(machineLine()).toBe("macOS 26.1");
+    expect(machineLine()).toBeUndefined();
     expect(reads.page).toBe(1);
     expect(reads.full).toBe(0);
     expect(summaryText()).toBe("1 个工作中。");
@@ -242,11 +242,11 @@ describe("Overview on a hub that pages its Agents list, with several assistants"
     roster = several;
   });
 
-  it("counts the current assistant's agents from the complete list", async () => {
+  it("reads the complete list with several assistants, and lists no computer", async () => {
     await hello();
     expect(reads.full).toBeGreaterThan(0);
     expect(summaryText()).toBe("1 个工作中。");
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
+    expect(machineLine()).toBeUndefined();
   });
 
   it("says it is loading, not that nothing needs you, while the complete list is read, though the first page is in", async () => {
@@ -254,12 +254,12 @@ describe("Overview on a hub that pages its Agents list, with several assistants"
     await hello();
     expect(reads.page).toBeGreaterThan(0);
     expect(summaryText()).toBe("正在读取…");
-    expect(machineLine()).toBe("macOS 26.1");
+    expect(machineLine()).toBeUndefined();
     expect(host.textContent).not.toContain("一切就绪");
     expect(host.textContent).not.toContain("0 个 Agent");
     await release("full", true);
     expect(summaryText()).toBe("1 个工作中。");
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
+    expect(machineLine()).toBeUndefined();
   });
 
   it("says it couldn't read them when the complete list fails, and Retry reads it at once", async () => {
@@ -267,7 +267,7 @@ describe("Overview on a hub that pages its Agents list, with several assistants"
     await hello();
     expect(summaryText()).toBe("没能读到 Agent 的状态。");
     expect(retry()).toBeDefined();
-    expect(machineLine()).toBe("macOS 26.1");
+    expect(machineLine()).toBeUndefined();
     expect(host.textContent).not.toContain("一切就绪");
     full = "hold";
     const before = reads.full;
@@ -275,9 +275,9 @@ describe("Overview on a hub that pages its Agents list, with several assistants"
     await flush(); // well before the complete list's own retry, five seconds on
     expect(reads.full).toBe(before + 1);
     expect(summaryText()).toBe("正在读取…"); // loading until the answer
-    expect(machineLine()).toBe("macOS 26.1");
+    expect(machineLine()).toBeUndefined();
     await release("full", true);
     expect(summaryText()).toBe("1 个工作中。");
-    expect(machineLine()).toBe("2 个 Agent · macOS 26.1");
+    expect(machineLine()).toBeUndefined();
   });
 });

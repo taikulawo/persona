@@ -33,6 +33,7 @@ vi.mock("../lib/router", async (load) => {
 });
 import { refreshAgentSessions, resetAgents, type AgentSession } from "../lib/agents";
 import { href } from "../lib/router";
+import { setPageShown } from "../lib/sidebar-pages";
 import { getState, refresh, reset, upsertSession } from "../lib/store";
 import type { Machine, Session } from "../lib/types";
 import { Sidebar } from "./Sidebar";
@@ -76,6 +77,8 @@ afterEach(() => {
 
 describe("a sessions push", () => {
   it("re-renders no page row and no personal agent row, and re-observes none of them", async () => {
+    // Inbox is under More by default in this fork; the row under test is a page row in the list
+    setPageShown("inbox", true);
     await act(() => refresh());
     await act(async () => { await refreshAgentSessions(); });
     act(() => root.render(<Sidebar route={{ name: "home" }} onSearch={() => {}} onNewAgent={() => {}} />));

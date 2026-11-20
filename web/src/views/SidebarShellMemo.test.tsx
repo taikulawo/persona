@@ -59,6 +59,7 @@ import { buildTodoTree } from "../lib/todo-tree";
 import { buildTodoAgentGroups, type Todo } from "../lib/todos";
 import type { Machine, Session } from "../lib/types";
 import type { UsageAccount } from "../lib/usage-windows";
+import { setPageShown } from "../lib/sidebar-pages";
 import { Sidebar } from "./Sidebar";
 import { SidebarRowHoverHost } from "./SidebarRowHover";
 
@@ -139,6 +140,8 @@ afterEach(() => {
 });
 
 async function mount() {
+  // the Machines page's count (1/2, 2/2) is read from its row, which this fork keeps under More by default
+  setPageShown("machines", true);
   await act(() => refresh());
   act(() => connect());
   act(() => { FakeSocket.last.readyState = 1; FakeSocket.last.onopen?.(); });

@@ -29,11 +29,14 @@ export type SectionEntry = { section: string; hidden?: boolean };
 export type OverviewEntry = CardEntry | SectionEntry;
 
 /** Overview's own sections under the greeting (views/Home.tsx), by the ids the arrangement names them by, in their
- *  default order: Needs you, Stuck (waiting on a computer), Tasks in progress, Working, Unread, Computers. */
-export const SECTIONS = ["needs_you", "waiting_on_computer", "in_progress", "working", "unread", "computers"] as const;
+ *  default order: Needs you, Stuck (waiting on a computer), Awaiting your reply, Unread, Recently viewed, Working.
+ *  What needs the owner comes first; Working, which asks nothing, goes last so the owner's eyes go to what is waiting
+ *  on them. This fork folds the open tasks' cards into Working (#6450: one section for "what is running") and leaves
+ *  Computers off Overview: a computer's state belongs on Machines, and its rows crowded out the agents that need the owner. */
+export const SECTIONS = ["needs_you", "waiting_on_computer", "awaits_reply", "unread", "recently_viewed", "working"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 /** The sections that are only moved, never hidden: their rows need the user (docs/design/DESIGN_SYSTEM.md 3.4). */
-export const ALWAYS_SHOWN: readonly string[] = ["needs_you", "waiting_on_computer"];
+export const ALWAYS_SHOWN: readonly string[] = ["needs_you", "waiting_on_computer", "awaits_reply"];
 
 /** A card as Overview draws it: the hub's card, whether it is hidden, its width. */
 export type ArrangedCard<T> = { card: T; key: string; hidden: boolean; span: CardSpan };

@@ -21,7 +21,8 @@ import { useFolded } from "../../lib/use-folded";
 import { NodeMenu } from "../NodeMenu";
 import { onNodeChanged, setKnownTree } from "../../lib/node-palette";
 import { Icon } from "../../ui/icons";
-import { HistoryBrowser } from "../agents/HistoryBrowser";
+import { AgentsList } from "../Sidebar";
+import { SESSION_LIST_METRICS } from "../../ui/list-metrics";
 import { Segmented } from "../assistant/parts";
 import { Empty } from "../session/files/parts";
 import { TerminalPanel } from "../session/TerminalPanel";
@@ -137,7 +138,7 @@ export function TerminalPage({ route, onToggleSidebar, onNewAgent, detail, onWor
         </a>
       )}
       <div className="relative flex min-h-0 flex-1">
-        <section aria-label={t(listsTerminals ? "terminal-terminalpage.terminals" : "work-entry.sessions")} inert={hideList || undefined} className={cx("flex min-h-0 w-full min-w-0 flex-col lg:w-[320px] lg:shrink-0 lg:border-r lg:border-line", hasDetail && "max-lg:invisible max-lg:absolute max-lg:inset-0")}>
+        <section aria-label={t(listsTerminals ? "terminal-terminalpage.terminals" : "work-entry.sessions")} inert={hideList || undefined} className={cx("flex min-h-0 w-full min-w-0 flex-col lg:shrink-0 lg:border-r lg:border-line", listsTerminals ? "lg:w-[320px]" : "lg:w-[380px]", hasDetail && "max-lg:invisible max-lg:absolute max-lg:inset-0")}>
           {panesOn && machines.length > 0 && (
             <div className="flex shrink-0 items-center gap-1 px-2 pt-2 pb-1">
               <div className="min-w-0 flex-1">
@@ -177,8 +178,12 @@ export function TerminalPage({ route, onToggleSidebar, onNewAgent, detail, onWor
               ))}
             </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-              <HistoryBrowser activeSession={selected ? { machineId: selected.mid, sessionId: selected.sid } : undefined} />
+            // the sidebar's Agents block, the same components and groupings, filling this column: Sessions and Terminal
+            // lists what Agents lists (By to-do, By machine, By repository, By project, By status), not a day-by-day
+            // archive of stopped sessions (the owner's arrangement; the block's own bar switches the dimension). It
+            // brings its own scrolling container, so it is not wrapped in another one.
+            <div className="flex min-h-0 flex-1 flex-col">
+              <AgentsList route={route ?? { name: "terminal" }} onNewAgent={onNewAgent} entry={false} preview={SESSION_LIST_METRICS.pageRows} />
             </div>
           )}
         </section>
